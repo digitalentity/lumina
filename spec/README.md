@@ -9,6 +9,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | 005 | Web UI | 🔷 DESIGN | 2026-07-09 | 2026-07-09 | [spec.md](005_web_ui/spec.md) |
 | 008 | Statistical Prose Detector | 🔨 IMPLEMENTED | 2026-09-22 | 2026-09-30 | [spec.md](008_text_detect/spec.md) |
+| 012 | Selectable Mermaid Renderer | 📝 PROPOSAL | 2026-11-04 | 2026-11-04 | [spec.md](012_mermaid_renderer/spec.md) |
 
 ## Completed
 
