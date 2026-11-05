@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+	"lumina/internal/config"
 	"lumina/internal/logx"
 	"lumina/internal/manuscript"
 )
@@ -62,16 +63,48 @@ func Run(ms *manuscript.Manuscript, opts Options) error {
 	}
 
 	// 3. Find Mermaid blocks and prepare replacements
-	replacements, mmds := FindMermaidBlocks(content, luminaFiguresDir)
+	renderer := ms.Meta.Mermaid.Renderer
+	if renderer == "" {
+		renderer = config.DefaultMermaidRenderer
+	}
+	replacements, mmds := FindMermaidBlocks(content, luminaFiguresDir, renderer)
 
 	// 4. Render Mermaid diagrams
+	rConfig, ok := mermaidRenderers[renderer]
+	if !ok {
+		return fmt.Errorf("unknown mermaid renderer %q", renderer)
+	}
+
+	toolChecked := false
+	checkTool := func() error {
+		if toolChecked {
+			return nil
+		}
+		if err := ms.Runner.CheckPresent(rConfig.tool); err != nil {
+			source := "default"
+			if ms.Meta.Mermaid.Explicit {
+				if ms.Target != "" {
+					source = fmt.Sprintf("mermaid.renderer in src/%s/metadata.yaml", ms.Target)
+				} else {
+					source = "mermaid.renderer in metadata.yaml"
+				}
+			}
+			return fmt.Errorf("Mermaid renderer %q (%s) requires %s: %w", renderer, source, rConfig.tool, err)
+		}
+		toolChecked = true
+		return nil
+	}
+
 	for _, mmd := range mmds {
 		cachePath := filepath.Join(persistentMermaidDir, filepath.Base(mmd.path))
 		_, statErr := os.Stat(cachePath)
 		if os.IsNotExist(statErr) || opts.Force {
+			if err := checkTool(); err != nil {
+				return err
+			}
 			logx.Step("rendering Mermaid diagram %s...", filepath.Base(mmd.path))
-			if err := RenderMermaid(ms.Runner, mmd.code, cachePath, ms.LuminaDir); err != nil {
-				return fmt.Errorf("failed to render Mermaid diagram: %w", err)
+			if err := RenderMermaid(ms.Runner, renderer, mmd.code, cachePath, ms.LuminaDir); err != nil {
+				return err
 			}
 		} else {
 			logx.Info("Mermaid diagram %s unchanged, using cache", filepath.Base(mmd.path))

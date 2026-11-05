@@ -66,7 +66,8 @@ When running in host mode (`runner: host`), Lumina orchestrates external tools f
 | **pandoc-crossref** | Numbered cross-referencing (figures, equations, tables) | Compatible with Pandoc |
 | **pandoc-acro** | Acronym expansion and glossary indexing | Latest |
 | **TeX Live / MikTeX** | PDF rendering engines (`xelatex`, `lualatex`, `pdflatex`) | TeX Live `>= 2023` |
-| **mmdc** (`@mermaid-js/mermaid-cli`) | Automated Mermaid code block diagram rendering | `>= 10.0` |
+| **merman-cli** | Native Rust Mermaid diagram renderer (default) | `>= 0.9` |
+| **mmdc** (`@mermaid-js/mermaid-cli`) | Browser-based Mermaid renderer (optional, when `mermaid.renderer: mmdc`) | `>= 10.0` |
 | **Vale** | Prose style, grammar, and editorial rules linter | `>= 3.0` |
 | **Prettier** | Opinionated Markdown formatting | `>= 3.0` |
 | **zip** | Submission archive packaging | System standard |
@@ -378,6 +379,8 @@ Placed in `src/<target>/metadata.yaml`. Separates Lumina orchestration keys from
 output: "icse2026-paper"             # Stem name for output files in build/
 template: "default"                  # Template folder under templates/<template>/
 wordlimit: 8500                      # Word limit cap (0 = unlimited)
+mermaid:
+  renderer: merman                   # Mermaid renderer: merman (default) | mmdc
 
 # ==============================================================================
 # Acronym Declarations (Reshaped automatically for pandoc-acro)
@@ -499,10 +502,10 @@ To prevent false alarms on domain terminology or project jargon:
 Lumina compiles fenced ` ```mermaid ` code blocks in `manuscript.md` directly into figures:
 
 1. **Extraction**: Preprocessing identifies Mermaid diagram blocks.
-2. **Persistent Hashing**: Computes `SHA-256(diagram_source)[:16]`.
+2. **Persistent Hashing**: Computes `SHA-256(renderer ∥ 0x00 ∥ diagram_source)[:16]`. Switching renderers automatically triggers re-rendering without reusing stale images.
 3. **Cache Storage**: Stored under `.lumina/figures/mermaid-<hash>.png`. Unchanged diagrams are reused across builds.
 4. **AST Replacement**: Pandoc receives standard Markdown image references (`![](figures/mermaid-<hash>.png)`).
-5. **Cache Bypass**: Supply `--force` / `-f` to any build command to invalidate cached diagrams and force re-rendering.
+5. **Cache Bypass**: Supply `--force` / `-f` to any build command to invalidate cached diagrams and force re-rendering (e.g. after a host renderer upgrade).
 
 ### LaTeX Templates & Multi-File Style Packages
 

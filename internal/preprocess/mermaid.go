@@ -8,12 +8,53 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/yuin/goldmark"
 	gast "github.com/yuin/goldmark/ast"
 	gtext "github.com/yuin/goldmark/text"
+	"lumina/internal/config"
 	"lumina/internal/runner"
 )
+
+// mermaidRenderer describes how to invoke one renderer through the Runner.
+type mermaidRenderer struct {
+	tool      string
+	args      func(in, out, cfg, pup string) []string
+	puppeteer bool
+}
+
+var mermaidRenderers = map[string]mermaidRenderer{
+	config.MermaidRendererMerman: {
+		tool: "merman-cli",
+		args: func(in, out, cfg, _ string) []string {
+			return []string{
+				"mmdc",
+				"-i", in,
+				"-o", out,
+				"-s", "3",
+				"-b", "white",
+				"-c", cfg,
+				"-q",
+			}
+		},
+		puppeteer: false,
+	},
+	config.MermaidRendererMmdc: {
+		tool: "mmdc",
+		args: func(in, out, cfg, pup string) []string {
+			return []string{
+				"-i", in,
+				"-o", out,
+				"-s", "3",
+				"-b", "white",
+				"-c", cfg,
+				"-p", pup,
+			}
+		},
+		puppeteer: true,
+	},
+}
 
 type mermaidConfig struct {
 	Theme          string            `json:"theme"`
@@ -45,7 +86,10 @@ type mmdToRender struct {
 
 // FindMermaidBlocks parses the Goldmark AST and extracts Mermaid blocks
 // along with their code, cache path, and target replacement range.
-func FindMermaidBlocks(content []byte, figuresDir string) ([]replacement, []mmdToRender) {
+func FindMermaidBlocks(content []byte, figuresDir, renderer string) ([]replacement, []mmdToRender) {
+	if renderer == "" {
+		renderer = config.DefaultMermaidRenderer
+	}
 	doc := goldmark.DefaultParser().Parse(gtext.NewReader(content))
 	var replacements []replacement
 	var mmdsToRender []mmdToRender
@@ -65,8 +109,11 @@ func FindMermaidBlocks(content []byte, figuresDir string) ([]replacement, []mmdT
 					blkEnd := extendThroughClosingFence(content, contentEnd)
 					code := bytes.TrimSpace(lines.Value(content))
 
-					sum := sha256.Sum256(code)
-					sha := hex.EncodeToString(sum[:])[:16]
+					h := sha256.New()
+					h.Write([]byte(renderer))
+					h.Write([]byte{0x00})
+					h.Write(code)
+					sha := hex.EncodeToString(h.Sum(nil))[:16]
 					pngFilename := fmt.Sprintf("mermaid-%s.png", sha)
 					pngPath := filepath.Join(figuresDir, pngFilename)
 
@@ -90,9 +137,14 @@ func FindMermaidBlocks(content []byte, figuresDir string) ([]replacement, []mmdT
 	return replacements, mmdsToRender
 }
 
-// RenderMermaid invokes mmdc via the runner using temp files stored in the manuscript's .lumina directory
-// to ensure they are accessible inside Docker containers.
-func RenderMermaid(run runner.Runner, code []byte, pngPath, luminaDir string) error {
+// RenderMermaid renders code to pngPath with the named renderer using temp files
+// stored in the manuscript's .lumina directory so they are accessible inside Docker containers.
+func RenderMermaid(run runner.Runner, renderer string, code []byte, pngPath, luminaDir string) error {
+	r, ok := mermaidRenderers[renderer]
+	if !ok {
+		return fmt.Errorf("unknown mermaid renderer %q", renderer)
+	}
+
 	cfgJSON, err := mermaidConfigJSON()
 	if err != nil {
 		return err
@@ -121,27 +173,27 @@ func RenderMermaid(run runner.Runner, code []byte, pngPath, luminaDir string) er
 	}
 	_ = cfgFile.Close()
 
-	pupFile, err := os.CreateTemp(luminaDir, "mermaid-puppeteer-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(pupFile.Name())
-	if _, err := pupFile.Write([]byte(`{"args":["--no-sandbox","--disable-setuid-sandbox"]}`)); err != nil {
+	var pupPath string
+	if r.puppeteer {
+		pupFile, err := os.CreateTemp(luminaDir, "mermaid-puppeteer-*.json")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(pupFile.Name())
+		if _, err := pupFile.Write([]byte(`{"args":["--no-sandbox","--disable-setuid-sandbox"]}`)); err != nil {
+			_ = pupFile.Close()
+			return err
+		}
 		_ = pupFile.Close()
-		return err
-	}
-	_ = pupFile.Close()
-
-	args := []string{
-		"-i", mmdFile.Name(),
-		"-o", pngPath,
-		"-s", "3",
-		"-b", "white",
-		"-c", cfgFile.Name(),
-		"-p", pupFile.Name(),
+		pupPath = pupFile.Name()
 	}
 
-	return run.Run("mmdc", args, ".")
+	args := r.args(mmdFile.Name(), pngPath, cfgFile.Name(), pupPath)
+	if err := run.Run(r.tool, args, "."); err != nil {
+		diagName := strings.TrimSuffix(filepath.Base(pngPath), ".png")
+		return fmt.Errorf("render Mermaid diagram %s with %s: %w", diagName, renderer, err)
+	}
+	return nil
 }
 
 func lineStart(source []byte, pos int) int {

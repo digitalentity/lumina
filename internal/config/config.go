@@ -2,12 +2,35 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// Renderer names accepted in mermaid.renderer.
+const (
+	MermaidRendererMerman = "merman"
+	MermaidRendererMmdc   = "mmdc"
+)
+
+// DefaultMermaidRenderer is used when mermaid.renderer is absent or empty.
+const DefaultMermaidRenderer = MermaidRendererMerman
+
+// MermaidRenderers lists valid renderer names in documentation order.
+var MermaidRenderers = []string{MermaidRendererMerman, MermaidRendererMmdc}
+
+// MermaidConfig holds the target's mermaid: map.
+type MermaidConfig struct {
+	Renderer string // always one of MermaidRenderers after LoadMetadata
+	Explicit bool   // true if mermaid.renderer was explicitly specified in metadata.yaml
+}
 
 // Config represents tool-specific configurations from lumina.yaml.
 type Config struct {
@@ -37,9 +60,10 @@ const defaultDetectThreshold = 60
 
 // LuminaMetadata contains custom metadata processed by lumina itself.
 type LuminaMetadata struct {
-	WordLimit int    `yaml:"wordlimit"`
-	Output    string `yaml:"output"`
-	Template  string `yaml:"template"`
+	WordLimit int           `yaml:"wordlimit"`
+	Output    string        `yaml:"output"`
+	Template  string        `yaml:"template"`
+	Mermaid   MermaidConfig `yaml:"mermaid"`
 }
 
 // LoadConfig reads lumina.yaml from root. If file doesn't exist, returns default Config.
@@ -121,7 +145,7 @@ func LoadMetadata(dirOrPath string) (LuminaMetadata, map[string]any, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return LuminaMetadata{}, map[string]any{}, nil
+			return LuminaMetadata{Mermaid: MermaidConfig{Renderer: DefaultMermaidRenderer}}, map[string]any{}, nil
 		}
 		return LuminaMetadata{}, nil, err
 	}
@@ -131,12 +155,16 @@ func LoadMetadata(dirOrPath string) (LuminaMetadata, map[string]any, error) {
 	dec := yaml.NewDecoder(file)
 	if err := dec.Decode(&raw); err != nil {
 		if err == io.EOF {
-			return LuminaMetadata{}, map[string]any{}, nil
+			return LuminaMetadata{Mermaid: MermaidConfig{Renderer: DefaultMermaidRenderer}}, map[string]any{}, nil
 		}
 		return LuminaMetadata{}, nil, err
 	}
 
-	var meta LuminaMetadata
+	meta := LuminaMetadata{
+		Mermaid: MermaidConfig{
+			Renderer: DefaultMermaidRenderer,
+		},
+	}
 
 	// Extract and parse wordlimit if present.
 	if val, ok := raw["wordlimit"]; ok {
@@ -160,6 +188,54 @@ func LoadMetadata(dirOrPath string) (LuminaMetadata, map[string]any, error) {
 			meta.Template = s
 		}
 		delete(raw, "template")
+	}
+
+	// Extract, validate, and parse mermaid if present.
+	if val, ok := raw["mermaid"]; ok {
+		delete(raw, "mermaid")
+		if val != nil {
+			var m map[string]any
+			switch typed := val.(type) {
+			case map[string]any:
+				m = typed
+			case map[any]any:
+				m = make(map[string]any, len(typed))
+				for k, v := range typed {
+					m[fmt.Sprint(k)] = v
+				}
+			default:
+				return LuminaMetadata{}, nil, errors.New("metadata.yaml: mermaid: must be a map")
+			}
+
+			keys := make([]string, 0, len(m))
+			for k := range m {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				if k != "renderer" {
+					return LuminaMetadata{}, nil, fmt.Errorf("metadata.yaml: mermaid: unknown key %q", k)
+				}
+				rv := m[k]
+				if rv == nil {
+					meta.Mermaid.Renderer = DefaultMermaidRenderer
+					continue
+				}
+				s, ok := rv.(string)
+				if !ok {
+					return LuminaMetadata{}, nil, errors.New("metadata.yaml: mermaid.renderer: must be a string")
+				}
+				if s == "" {
+					meta.Mermaid.Renderer = DefaultMermaidRenderer
+					continue
+				}
+				if !slices.Contains(MermaidRenderers, s) {
+					return LuminaMetadata{}, nil, fmt.Errorf("metadata.yaml: mermaid.renderer: unknown renderer %q (want %s)", s, strings.Join(MermaidRenderers, ", "))
+				}
+				meta.Mermaid.Renderer = s
+				meta.Mermaid.Explicit = true
+			}
+		}
 	}
 
 	// Reshape acronyms for pandoc-acro, if present. Left as-is if it

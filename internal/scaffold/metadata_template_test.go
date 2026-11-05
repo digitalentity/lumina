@@ -19,6 +19,7 @@ func loadMetadataTemplate(t *testing.T, uncomment bool) map[string]any {
 		t.Fatal(err)
 	}
 	if uncomment {
+		content = regexp.MustCompile(`(?m)^# ( {2}[a-z]+:.*)`).ReplaceAll(content, []byte("$1"))
 		content = commentedKey.ReplaceAll(content, []byte("$1"))
 	}
 	var meta map[string]any
@@ -35,7 +36,7 @@ func TestMetadataTemplateDefaults(t *testing.T) {
 			t.Errorf("default metadata lacks %q", key)
 		}
 	}
-	for _, key := range []string{"toc", "papersize", "geometry", docx.PageBreaksKey} {
+	for _, key := range []string{"toc", "papersize", "geometry", docx.PageBreaksKey, "mermaid"} {
 		if _, ok := meta[key]; ok {
 			t.Errorf("%q must be commented out by default", key)
 		}
@@ -49,6 +50,7 @@ func TestMetadataTemplateCommentedKeys(t *testing.T) {
 		"toc", "toc-depth", "toc-title",
 		"papersize", "geometry", "fontsize", "linestretch",
 		docx.PageBreaksKey, "figPrefix", "tblPrefix",
+		"mermaid",
 	}
 	for _, key := range keys {
 		if _, ok := meta[key]; !ok {
@@ -63,5 +65,8 @@ func TestMetadataTemplateCommentedKeys(t *testing.T) {
 	breaks, err := docx.PageBreaksFromMeta(meta)
 	if err != nil || !breaks.AfterTOC || len(breaks.Before) == 0 {
 		t.Errorf("example page breaks invalid: %+v, %v", breaks, err)
+	}
+	if m, ok := meta["mermaid"].(map[string]any); !ok || m["renderer"] != "merman" {
+		t.Errorf("example mermaid config invalid: %+v", meta["mermaid"])
 	}
 }

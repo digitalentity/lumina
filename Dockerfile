@@ -1,3 +1,8 @@
+FROM rust:1.99-slim AS mermaid-builder
+
+# Build pinned merman-cli binary for native browserless Mermaid rendering
+RUN cargo install --locked merman-cli@0.9.3 --root /install
+
 FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -18,13 +23,14 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Install LaTeX and Chromium dependencies for Puppeteer/Mermaid
+# Install LaTeX and Chromium dependencies for Puppeteer/Mermaid, plus font for native measurement
 RUN apt-get update && apt-get install -y \
     texlive-latex-base \
     texlive-xetex \
     texlive-fonts-recommended \
     texlive-extra-utils \
     texlive-latex-extra \
+    fonts-dejavu-core \
     libasound2 \
     libatk-bridge2.0-0 \
     libatk1.0-0 \
@@ -81,7 +87,13 @@ RUN mkdir -p /styles \
     && chmod -R 755 /styles \
     && rm /tmp/vale.ini
 
-# Pre-install global npm packages to speed up formatting and mermaid rendering
-RUN npm install -g prettier @mermaid-js/mermaid-cli@11.16.0
+# Pre-install global npm packages (prettier, and mmdc via @mermaid-js/mermaid-cli)
+# Configure shared Puppeteer cache so non-root container runs can access headless Chrome
+ENV PUPPETEER_CACHE_DIR=/opt/puppeteer
+RUN npm install -g prettier @mermaid-js/mermaid-cli@11.16.0 \
+    && chmod -R 755 /opt/puppeteer
+
+# Install merman-cli binary from builder stage
+COPY --from=mermaid-builder /install/bin/merman-cli /usr/local/bin/merman-cli
 
 WORKDIR /workspace

@@ -163,12 +163,15 @@ func TestLoadMetadata(t *testing.T) {
 		if meta.WordLimit != 0 {
 			t.Errorf("expected wordlimit 0, got %d", meta.WordLimit)
 		}
+		if meta.Mermaid.Renderer != DefaultMermaidRenderer {
+			t.Errorf("expected default renderer %q, got %q", DefaultMermaidRenderer, meta.Mermaid.Renderer)
+		}
 		if len(raw) != 0 {
 			t.Errorf("expected empty raw map, got %+v", raw)
 		}
 	})
 
-	t.Run("valid metadata with splits", func(t *testing.T) {
+	t.Run("valid metadata with splits and mermaid defaults", func(t *testing.T) {
 		content := `
 title: "A Great Paper"
 author: "Alice"
@@ -198,8 +201,11 @@ acronyms:
 		if meta.Template != "ieee" {
 			t.Errorf("expected template 'ieee', got %q", meta.Template)
 		}
+		if meta.Mermaid.Renderer != "merman" {
+			t.Errorf("expected default mermaid renderer 'merman', got %q", meta.Mermaid.Renderer)
+		}
 
-		// wordlimit, output, template are stripped (lumina-only); acronyms is reshaped into
+		// wordlimit, output, template, mermaid are stripped (lumina-only); acronyms is reshaped into
 		// pandoc-acro's schema and forwarded, not stripped.
 		expectedRaw := map[string]any{
 			"title":  "A Great Paper",
@@ -214,6 +220,88 @@ acronyms:
 		}
 	})
 
+	t.Run("mermaid config variations", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			yaml        string
+			wantRen     string
+			wantErrSub  string
+		}{
+			{
+				name:    "explicit mmdc",
+				yaml:    "mermaid:\n  renderer: mmdc\n",
+				wantRen: "mmdc",
+			},
+			{
+				name:    "explicit merman",
+				yaml:    "mermaid:\n  renderer: merman\n",
+				wantRen: "merman",
+			},
+			{
+				name:    "empty renderer string defaults to merman",
+				yaml:    "mermaid:\n  renderer: \"\"\n",
+				wantRen: "merman",
+			},
+			{
+				name:    "null renderer defaults to merman",
+				yaml:    "mermaid:\n  renderer: null\n",
+				wantRen: "merman",
+			},
+			{
+				name:    "null mermaid map defaults to merman",
+				yaml:    "mermaid: null\n",
+				wantRen: "merman",
+			},
+			{
+				name:       "non-map mermaid rejects",
+				yaml:       "mermaid: merman\n",
+				wantErrSub: "metadata.yaml: mermaid: must be a map",
+			},
+			{
+				name:       "non-string renderer rejects",
+				yaml:       "mermaid:\n  renderer: 123\n",
+				wantErrSub: "metadata.yaml: mermaid.renderer: must be a string",
+			},
+			{
+				name:       "unknown renderer rejects",
+				yaml:       "mermaid:\n  renderer: unknown\n",
+				wantErrSub: `metadata.yaml: mermaid.renderer: unknown renderer "unknown" (want merman, mmdc)`,
+			},
+			{
+				name:       "unknown sub-key rejects",
+				yaml:       "mermaid:\n  theme: dark\n",
+				wantErrSub: `metadata.yaml: mermaid: unknown key "theme"`,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				subDir := filepath.Join(tempDir, tc.name)
+				_ = os.MkdirAll(subDir, 0755)
+				if err := os.WriteFile(filepath.Join(subDir, "metadata.yaml"), []byte(tc.yaml), 0644); err != nil {
+					t.Fatalf("failed to write metadata file: %v", err)
+				}
+
+				m, raw, err := LoadMetadata(subDir)
+				if tc.wantErrSub != "" {
+					if err == nil || err.Error() != tc.wantErrSub {
+						t.Fatalf("expected error %q, got %v", tc.wantErrSub, err)
+					}
+					return
+				}
+
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if m.Mermaid.Renderer != tc.wantRen {
+					t.Errorf("renderer = %q, want %q", m.Mermaid.Renderer, tc.wantRen)
+				}
+				if _, ok := raw["mermaid"]; ok {
+					t.Errorf("expected raw to not contain 'mermaid', got %+v", raw)
+				}
+			})
+		}
+	})
 }
 
 func TestAcroSchema(t *testing.T) {

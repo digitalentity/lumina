@@ -379,7 +379,7 @@ flowchart LR
 Caption line immediately below code block.
 :::
 `)
-	replacements, mmds := FindMermaidBlocks(content, "/tmp/figures")
+	replacements, mmds := FindMermaidBlocks(content, "/tmp/figures", "merman")
 	if len(replacements) != 1 || len(mmds) != 1 {
 		t.Fatalf("expected 1 replacement and 1 mmd to render, got %d and %d", len(replacements), len(mmds))
 	}
