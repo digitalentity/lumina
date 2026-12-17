@@ -18,6 +18,7 @@ type Invocation struct {
 	ExtraFlags   []string
 	Template     string
 	ReferenceDoc string
+	CSS          string
 }
 
 // Run executes the pandoc invocation using the manuscript's Runner.
@@ -27,6 +28,7 @@ func (inv *Invocation) Run(ms *manuscript.Manuscript) error {
 	output := inv.Output
 	template := inv.Template
 	referenceDoc := inv.ReferenceDoc
+	css := inv.CSS
 
 	// If using DockerRunner, explicitly rewrite paths to /workspace relative
 	if _, isDocker := ms.Runner.(*runner.DockerRunner); isDocker {
@@ -35,6 +37,7 @@ func (inv *Invocation) Run(ms *manuscript.Manuscript) error {
 		output = rewriteToWorkspace(output, ms.Root)
 		template = rewriteToWorkspace(template, ms.Root)
 		referenceDoc = rewriteToWorkspace(referenceDoc, ms.Root)
+		css = rewriteToWorkspace(css, ms.Root)
 	}
 
 	args := []string{}
@@ -49,6 +52,9 @@ func (inv *Invocation) Run(ms *manuscript.Manuscript) error {
 	}
 	if referenceDoc != "" {
 		args = append(args, "--reference-doc", referenceDoc)
+	}
+	if css != "" {
+		args = append(args, "--css", css)
 	}
 	args = append(args, inv.ExtraFlags...)
 	if output != "" {

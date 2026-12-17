@@ -60,6 +60,7 @@ end
 		t.Fatal(err)
 	}
 	input := `---
+title: "Test"
 author:
   - name: "Jane Doe"
     affiliation: "Uni *A*"
@@ -72,14 +73,18 @@ author:
 ---
 text
 `
-	cmd := exec.Command("pandoc", "--lua-filter", filter, "--lua-filter", dump, "-f", "markdown", "-t", "docx", "-o", os.DevNull)
-	cmd.Stdin = strings.NewReader(input)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("pandoc run failed: %v\n%s", err, out)
-	}
 	want := "Jane Doe|Uni A|Zurich, CH|jane@example.org;John Roe;Max Mustermann|DE"
-	if string(out) != want {
-		t.Errorf("got %s, want %s", out, want)
+	for _, format := range []string{"docx", "epub"} {
+		t.Run(format, func(t *testing.T) {
+			cmd := exec.Command("pandoc", "--lua-filter", filter, "--lua-filter", dump, "-f", "markdown", "-t", format, "-o", os.DevNull)
+			cmd.Stdin = strings.NewReader(input)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("pandoc %s run failed: %v\n%s", format, err, out)
+			}
+			if string(out) != want {
+				t.Errorf("got %s, want %s", out, want)
+			}
+		})
 	}
 }

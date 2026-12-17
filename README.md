@@ -150,6 +150,7 @@ lumina text words paper1     # Check prose word count against configured limits
 ```sh
 lumina build paper1 --pdf    # Output: build/paper1.pdf
 lumina build paper1 --docx   # Output: build/paper1.docx
+lumina build paper1 --epub   # Output: build/paper1.epub
 lumina build paper1 --zip    # Output: build/paper1.zip (submission bundle)
 ```
 
@@ -173,10 +174,11 @@ my-research/
 ├── .vale.ini                       # Vale prose linter configuration
 ├── csl/                            # Citation Style Language sheets (e.g. ieee.csl)
 │   └── ieee.csl
-├── templates/                      # LaTeX and Word templates
+├── templates/                      # LaTeX, Word, and EPUB templates
 │   └── default/
 │       ├── template.tex            # Pandoc LaTeX template
 │       ├── reference.docx          # Word style reference document (page setup comes from metadata)
+│       ├── epub.css                # Optional EPUB stylesheet (applied automatically when present)
 │       └── *.sty, *.cls, *.bst     # LaTeX style and class packages
 ├── vocab/                          # Project-wide Vale custom dictionaries
 │   └── Default/
@@ -249,6 +251,7 @@ lumina build <target> [flags]
 | :--- | :--- |
 | `--pdf` | Compile target to PDF (`build/<output>.pdf`). |
 | `--docx` | Compile target to Microsoft Word (`build/<output>.docx`). |
+| `--epub` | Compile target to EPUB3 ebook (`build/<output>.epub`). |
 | `--tex` | Export standalone, self-contained LaTeX source (`build/<output>.tex`). |
 | `--zip` | Package submission archive with `.tex`, `.bib`, styles, and figures (`build/<output>.zip`). |
 | `--pub` | Execute pre-submission publication gates and produce dated release artifacts. |
@@ -352,6 +355,7 @@ formats:
   - docx
   - tex
   - zip
+  - epub
 
 # Toolchain execution mode: host (local PATH) or docker (isolated container)
 runner: host                         # Options: host | docker
@@ -406,6 +410,7 @@ toc: true                            # DOCX: body starts on a new page
 papersize: letter                    # PDF and DOCX
 geometry: "margin=1in"               # PDF and DOCX
 pagebreak-before: ["Appendix*"]      # DOCX only
+cover-image: "figures/cover.png"     # EPUB only (resolved in target dir, figures/, or root)
 ```
 
 `lumina init` writes every supported key into the new target's

@@ -66,7 +66,7 @@ local function flatten(a)
 end
 
 function Meta(meta)
-  if FORMAT ~= "docx" or meta.author == nil then return nil end
+  if (FORMAT ~= "docx" and not FORMAT:match("^epub")) or meta.author == nil then return nil end
   local authors = meta.author
   if pandoc.utils.type(authors) ~= "List" then authors = pandoc.List{authors} end
   meta.author = authors:map(flatten)

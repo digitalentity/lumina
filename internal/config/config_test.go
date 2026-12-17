@@ -21,7 +21,7 @@ func TestLoadConfig(t *testing.T) {
 		}
 		expected := Config{
 			PDFEngine:  "xelatex",
-			Formats:    []string{"pdf", "docx", "tex", "zip"},
+			Formats:    []string{"pdf", "docx", "tex", "zip", "epub"},
 			Runner:     "host",
 			ToolsImage: "lumina-tools:latest",
 			Text: TextConfig{

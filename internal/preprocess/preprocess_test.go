@@ -401,3 +401,139 @@ Caption line immediately below code block.
 	}
 }
 
+func TestPreprocessCoverImage(t *testing.T) {
+	t.Run("resolves from figures dir, stages, rewrites metadata, and tracks staleness", func(t *testing.T) {
+		root := t.TempDir()
+		targetDir := filepath.Join(root, "src", "book")
+		figuresDir := filepath.Join(targetDir, "figures")
+		_ = os.MkdirAll(figuresDir, 0755)
+
+		mPath := filepath.Join(targetDir, "manuscript.md")
+		_ = os.WriteFile(mPath, []byte("# Chapter 1\n"), 0644)
+		coverPath := filepath.Join(figuresDir, "cover.png")
+		_ = os.WriteFile(coverPath, []byte("png-v1"), 0644)
+
+		ms := &manuscript.Manuscript{
+			Root:        root,
+			ProjectRoot: root,
+			Target:      "book",
+			TargetDir:   targetDir,
+			Source:      mPath,
+			BibPath:     filepath.Join(targetDir, "references.bib"),
+			FiguresDir:  figuresDir,
+			LuminaDir:   filepath.Join(root, ".lumina"),
+			BuildDir:    filepath.Join(root, "build"),
+			Stem:        "book",
+			RawMeta:     map[string]any{"cover-image": "cover.png"},
+			Runner:      &MockRunner{},
+		}
+
+		if err := Run(ms, Options{}); err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+
+		stagedCover := filepath.Join(ms.LuminaBuildDir(), "cover.png")
+		got, err := os.ReadFile(stagedCover)
+		if err != nil {
+			t.Fatalf("expected staged cover at %s: %v", stagedCover, err)
+		}
+		if string(got) != "png-v1" {
+			t.Errorf("staged cover = %q, want png-v1", got)
+		}
+
+		metaBytes, err := os.ReadFile(ms.IntermediateMeta())
+		if err != nil {
+			t.Fatalf("read intermediate meta: %v", err)
+		}
+		if !bytes.Contains(metaBytes, []byte("cover-image: cover.png")) {
+			t.Errorf("expected rewritten cover-image in metadata.yaml, got:\n%s", metaBytes)
+		}
+
+		stale, err := IsStale(ms)
+		if err != nil || stale {
+			t.Fatalf("expected not stale after Run, got stale=%v err=%v", stale, err)
+		}
+
+		// Touch cover image -> stale.
+		time.Sleep(10 * time.Millisecond)
+		_ = os.WriteFile(coverPath, []byte("png-v2"), 0644)
+		stale, err = IsStale(ms)
+		if err != nil || !stale {
+			t.Fatalf("expected stale after cover-image update, got stale=%v err=%v", stale, err)
+		}
+	})
+
+	t.Run("resolves target-relative path and preserves RawMeta for IsStale", func(t *testing.T) {
+		root := t.TempDir()
+		targetDir := filepath.Join(root, "src", "book")
+		assetsDir := filepath.Join(targetDir, "assets")
+		_ = os.MkdirAll(assetsDir, 0755)
+
+		mPath := filepath.Join(targetDir, "manuscript.md")
+		_ = os.WriteFile(mPath, []byte("# Chapter 1\n"), 0644)
+		coverPath := filepath.Join(assetsDir, "front.jpg")
+		_ = os.WriteFile(coverPath, []byte("jpg-v1"), 0644)
+
+		ms := &manuscript.Manuscript{
+			Root:        root,
+			ProjectRoot: root,
+			Target:      "book",
+			TargetDir:   targetDir,
+			Source:      mPath,
+			BibPath:     filepath.Join(targetDir, "references.bib"),
+			FiguresDir:  filepath.Join(targetDir, "figures"),
+			LuminaDir:   filepath.Join(root, ".lumina"),
+			BuildDir:    filepath.Join(root, "build"),
+			Stem:        "book",
+			RawMeta:     map[string]any{"cover-image": "assets/front.jpg"},
+			Runner:      &MockRunner{},
+		}
+
+		if err := Run(ms, Options{}); err != nil {
+			t.Fatalf("Run failed: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(ms.LuminaBuildDir(), "front.jpg")); err != nil {
+			t.Fatalf("expected staged front.jpg: %v", err)
+		}
+		metaBytes, _ := os.ReadFile(ms.IntermediateMeta())
+		if !bytes.Contains(metaBytes, []byte("cover-image: front.jpg")) {
+			t.Errorf("expected cover-image: front.jpg in intermediate meta, got:\n%s", metaBytes)
+		}
+
+		time.Sleep(10 * time.Millisecond)
+		_ = os.WriteFile(coverPath, []byte("jpg-v2"), 0644)
+		stale, err := IsStale(ms)
+		if err != nil || !stale {
+			t.Fatalf("expected stale after assets/front.jpg update, got stale=%v err=%v", stale, err)
+		}
+	})
+
+	t.Run("missing cover-image returns error", func(t *testing.T) {
+		root := t.TempDir()
+		targetDir := filepath.Join(root, "src", "book")
+		_ = os.MkdirAll(targetDir, 0755)
+		mPath := filepath.Join(targetDir, "manuscript.md")
+		_ = os.WriteFile(mPath, []byte("# Chapter 1\n"), 0644)
+
+		ms := &manuscript.Manuscript{
+			Root:        root,
+			ProjectRoot: root,
+			Target:      "book",
+			TargetDir:   targetDir,
+			Source:      mPath,
+			BibPath:     filepath.Join(targetDir, "references.bib"),
+			FiguresDir:  filepath.Join(targetDir, "figures"),
+			LuminaDir:   filepath.Join(root, ".lumina"),
+			BuildDir:    filepath.Join(root, "build"),
+			Stem:        "book",
+			RawMeta:     map[string]any{"cover-image": "nonexistent.png"},
+			Runner:      &MockRunner{},
+		}
+
+		err := Run(ms, Options{})
+		if err == nil || !strings.Contains(err.Error(), "failed to copy cover image") {
+			t.Fatalf("expected cover image copy error, got %v", err)
+		}
+	})
+}
+

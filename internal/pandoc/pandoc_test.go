@@ -64,6 +64,41 @@ func TestInvocationRunHost(t *testing.T) {
 	}
 }
 
+func TestInvocationCSS(t *testing.T) {
+	mr := &MockRunner{}
+	ms := &manuscript.Manuscript{
+		Root:   "/home/user/paper",
+		Runner: mr,
+	}
+
+	inv := &Invocation{
+		Input:        "/home/user/paper/.lumina/build/manuscript.md",
+		MetadataFile: "/home/user/paper/.lumina/build/metadata.yaml",
+		Output:       "/home/user/paper/build/paper.epub",
+		Filters:      []string{"pandoc-acro", "pandoc-crossref"},
+		ExtraFlags:   []string{"--citeproc"},
+		CSS:          "/home/user/paper/.lumina/build/epub.css",
+	}
+
+	if err := inv.Run(ms); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	expectedArgs := []string{
+		"--metadata-file", "/home/user/paper/.lumina/build/metadata.yaml",
+		"--filter", "pandoc-acro",
+		"--filter", "pandoc-crossref",
+		"--css", "/home/user/paper/.lumina/build/epub.css",
+		"--citeproc",
+		"-o", "/home/user/paper/build/paper.epub",
+		"/home/user/paper/.lumina/build/manuscript.md",
+	}
+
+	if !reflect.DeepEqual(mr.LastArgs, expectedArgs) {
+		t.Errorf("got args %+v, expected %+v", mr.LastArgs, expectedArgs)
+	}
+}
+
 func TestRewriteToWorkspace(t *testing.T) {
 	root := "/home/user/paper"
 	tests := []struct {

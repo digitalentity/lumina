@@ -16,6 +16,9 @@ var styleExtensions = []string{".sty", ".cls", ".bst", ".bbx", ".cbx", ".dbx", "
 // templateFileName is the custom pandoc template staged from templates/<name>/.
 const templateFileName = "template.tex"
 
+// epubCSSFileName is the custom EPUB stylesheet staged from templates/<name>/.
+const epubCSSFileName = "epub.css"
+
 // TemplatePath returns the staged path of template.tex in
 // .lumina/build, or "" if the manuscript has no custom template.
 func TemplatePath(ms *manuscript.Manuscript) string {
@@ -26,6 +29,18 @@ func TemplatePath(ms *manuscript.Manuscript) string {
 		return ""
 	}
 	return filepath.Join(ms.LuminaBuildDir(), templateFileName)
+}
+
+// EpubCSSPath returns the staged path of epub.css in .lumina/build,
+// or "" if the manuscript has no custom EPUB stylesheet.
+func EpubCSSPath(ms *manuscript.Manuscript) string {
+	if ms.TemplateDir == "" {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(ms.TemplateDir, epubCSSFileName)); err != nil {
+		return ""
+	}
+	return filepath.Join(ms.LuminaBuildDir(), epubCSSFileName)
 }
 
 // ReferenceDocPath returns the path of reference.docx in the template directory,
@@ -81,6 +96,9 @@ func stageStyleFiles(ms *manuscript.Manuscript) error {
 	}
 	if _, err := os.Stat(filepath.Join(ms.TemplateDir, templateFileName)); err == nil {
 		names = append(names, templateFileName)
+	}
+	if _, err := os.Stat(filepath.Join(ms.TemplateDir, epubCSSFileName)); err == nil {
+		names = append(names, epubCSSFileName)
 	}
 
 	buildDir := ms.LuminaBuildDir()

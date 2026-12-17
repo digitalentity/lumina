@@ -21,4 +21,5 @@
 | 010 | DOCX Page Setup from Metadata | ✅ COMPLETED | 2026-10-26 | 2026-10-26 | [spec.md](010_docx_page_setup/spec.md) |
 | 011 | DOCX Page Breaks from Metadata | ✅ COMPLETED | 2026-10-26 | 2026-10-26 | [spec.md](011_docx_page_breaks/spec.md) |
 | 012 | Selectable Mermaid Renderer | ✅ COMPLETED | 2026-11-04 | 2026-11-05 | [spec.md](012_mermaid_renderer/spec.md) |
+| 013 | EPUB Build Support | ✅ COMPLETED | 2026-12-17 | 2026-12-17 | [spec.md](013_epub_build/spec.md) |
 

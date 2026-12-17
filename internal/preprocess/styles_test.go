@@ -268,3 +268,89 @@ func TestIsStaleTracksTemplate(t *testing.T) {
 		t.Errorf("expected restaged content %% template v2, got %q", got)
 	}
 }
+
+func TestIsStaleTracksEpubCSS(t *testing.T) {
+	root := t.TempDir()
+	targetDir := filepath.Join(root, "src", "paper")
+	_ = os.MkdirAll(targetDir, 0755)
+
+	mPath := filepath.Join(targetDir, "manuscript.md")
+	writeTestFile(t, mPath, "# Title")
+
+	templateDir := filepath.Join(root, "templates", "default")
+	if err := os.MkdirAll(templateDir, 0755); err != nil {
+		t.Fatalf("failed to create template dir: %v", err)
+	}
+	cssPath := filepath.Join(templateDir, "epub.css")
+	writeTestFile(t, cssPath, "body { color: black; }")
+
+	ms := &manuscript.Manuscript{
+		Root:        root,
+		ProjectRoot: root,
+		Target:      "paper",
+		TargetDir:   targetDir,
+		Source:      mPath,
+		BibPath:     filepath.Join(targetDir, "references.bib"),
+		FiguresDir:  filepath.Join(targetDir, "figures"),
+		LuminaDir:   filepath.Join(root, ".lumina"),
+		BuildDir:    filepath.Join(root, "build"),
+		Stem:        "paper",
+		TemplateDir: templateDir,
+		RawMeta:     map[string]any{},
+		Runner:      &MockRunner{},
+	}
+
+	if err := Run(ms, Options{}); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	staged := EpubCSSPath(ms)
+	if staged != filepath.Join(ms.LuminaBuildDir(), "epub.css") {
+		t.Fatalf("EpubCSSPath = %q, want staged epub.css", staged)
+	}
+
+	stale, err := IsStale(ms)
+	if err != nil {
+		t.Fatalf("IsStale failed: %v", err)
+	}
+	if stale {
+		t.Error("expected not stale right after Run")
+	}
+
+	// Modify epub.css -> stale.
+	time.Sleep(10 * time.Millisecond)
+	writeTestFile(t, cssPath, "body { color: navy; }")
+	stale, err = IsStale(ms)
+	if err != nil {
+		t.Fatalf("IsStale failed: %v", err)
+	}
+	if !stale {
+		t.Error("expected stale after epub.css modification")
+	}
+
+	// Re-run clears staleness and updates staged file.
+	if err := Run(ms, Options{}); err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	got, err := os.ReadFile(staged)
+	if err != nil {
+		t.Fatalf("read staged epub.css: %v", err)
+	}
+	if string(got) != "body { color: navy; }" {
+		t.Errorf("staged epub.css = %q", got)
+	}
+
+	// Delete epub.css -> stale and EpubCSSPath returns "".
+	if err := os.Remove(cssPath); err != nil {
+		t.Fatalf("remove epub.css: %v", err)
+	}
+	stale, err = IsStale(ms)
+	if err != nil {
+		t.Fatalf("IsStale failed: %v", err)
+	}
+	if !stale {
+		t.Error("expected stale after epub.css deletion")
+	}
+	if gotPath := EpubCSSPath(ms); gotPath != "" {
+		t.Errorf("EpubCSSPath after deletion = %q, want empty", gotPath)
+	}
+}

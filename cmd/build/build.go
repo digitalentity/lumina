@@ -15,6 +15,7 @@ import (
 var (
 	pdfFlag           bool
 	docxFlag          bool
+	epubFlag          bool
 	texFlag           bool
 	zipFlag           bool
 	pubFlag           bool
@@ -27,14 +28,15 @@ var (
 var BuildCmd = &cobra.Command{
 	Use:   "build <target>",
 	Short: "Compile manuscript target into output artifacts",
-	Long: `Compile manuscript target into one or more output formats (PDF, DOCX, TeX, ZIP).
+	Long: `Compile manuscript target into one or more output formats (PDF, DOCX, EPUB, TeX, ZIP).
 
 By default, builds all formats configured in lumina.yaml's 'formats' list.
-Pass format flags (--pdf, --docx, --tex, --zip) to compile specific formats.
+Pass format flags (--pdf, --docx, --epub, --tex, --zip) to compile specific formats.
 Pass --pub to run pre-submission validation gates before building release artifacts.`,
 	Example: `  lumina build paper1
   lumina build paper1 --pdf
   lumina build paper1 --docx --force
+  lumina build paper1 --epub
   lumina build paper1 --pdf-engine lualatex
   lumina build paper1 --pub
   lumina build paper1 --preprocess`,
@@ -61,6 +63,9 @@ Pass --pub to run pre-submission validation gates before building release artifa
 		}
 		if docxFlag {
 			formats = append(formats, "docx")
+		}
+		if epubFlag {
+			formats = append(formats, "epub")
 		}
 		if texFlag {
 			formats = append(formats, "tex")
@@ -101,6 +106,10 @@ Pass --pub to run pre-submission validation gates before building release artifa
 				if err := BuildDOCX(ms, forceFlag); err != nil {
 					return err
 				}
+			case "epub":
+				if err := BuildEPUB(ms, forceFlag); err != nil {
+					return err
+				}
 			case "tex":
 				if err := BuildTeX(ms, forceFlag); err != nil {
 					return err
@@ -121,6 +130,7 @@ Pass --pub to run pre-submission validation gates before building release artifa
 func init() {
 	BuildCmd.Flags().BoolVar(&pdfFlag, "pdf", false, "Build PDF format (build/<target>.pdf)")
 	BuildCmd.Flags().BoolVar(&docxFlag, "docx", false, "Build DOCX format (build/<target>.docx)")
+	BuildCmd.Flags().BoolVar(&epubFlag, "epub", false, "Build EPUB format (build/<target>.epub)")
 	BuildCmd.Flags().BoolVar(&texFlag, "tex", false, "Build standalone TeX source (build/<target>.tex)")
 	BuildCmd.Flags().BoolVar(&zipFlag, "zip", false, "Build ZIP submission archive (build/<target>.zip)")
 	BuildCmd.Flags().BoolVar(&pubFlag, "pub", false, "Run pre-submission validation gates and release build")

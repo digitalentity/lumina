@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -208,8 +209,24 @@ func Run(ms *manuscript.Manuscript, opts Options) error {
 		}
 	}
 
+	// Stage cover-image if configured in metadata.yaml.
+	metaToWrite := ms.RawMeta
+	if coverVal, ok := ms.RawMeta["cover-image"]; ok {
+		if coverPath, ok := coverVal.(string); ok && coverPath != "" {
+			srcPath := resolveCoverImage(ms, coverPath)
+			coverFilename := filepath.Base(coverPath)
+			destPath := filepath.Join(ms.LuminaBuildDir(), coverFilename)
+			logx.Info("Copying cover image %s to %s...", ms.RelPath(srcPath), ms.RelPath(destPath))
+			if err := copyFile(srcPath, destPath); err != nil {
+				return fmt.Errorf("failed to copy cover image: %w", err)
+			}
+			metaToWrite = maps.Clone(ms.RawMeta)
+			metaToWrite["cover-image"] = coverFilename
+		}
+	}
+
 	// 6. Write clean metadata.yaml to .lumina/build/metadata.yaml
-	metaContent, err := yaml.Marshal(ms.RawMeta)
+	metaContent, err := yaml.Marshal(metaToWrite)
 	if err != nil {
 		return fmt.Errorf("failed to marshal clean metadata: %w", err)
 	}
@@ -367,6 +384,18 @@ func IsStale(ms *manuscript.Manuscript) (bool, error) {
 		}
 	}
 
+	// Check cover-image if configured
+	if coverVal, ok := ms.RawMeta["cover-image"]; ok {
+		if coverPath, ok := coverVal.(string); ok && coverPath != "" {
+			srcPath := resolveCoverImage(ms, coverPath)
+			if coverStat, err := os.Stat(srcPath); err == nil {
+				if coverStat.ModTime().After(destTime) {
+					return true, nil
+				}
+			}
+		}
+	}
+
 	// Check figures directory files
 	files, err := os.ReadDir(ms.FiguresDir)
 	if err == nil {
@@ -393,6 +422,9 @@ func IsStale(ms *manuscript.Manuscript) (bool, error) {
 		if _, err := os.Stat(filepath.Join(ms.TemplateDir, templateFileName)); err == nil {
 			styleNames = append(styleNames, templateFileName)
 		}
+		if _, err := os.Stat(filepath.Join(ms.TemplateDir, epubCSSFileName)); err == nil {
+			styleNames = append(styleNames, epubCSSFileName)
+		}
 		for _, name := range styleNames {
 			info, err := os.Stat(filepath.Join(ms.TemplateDir, name))
 			if err != nil {
@@ -413,7 +445,7 @@ func IsStale(ms *manuscript.Manuscript) (bool, error) {
 			if f.IsDir() {
 				continue
 			}
-			if !slices.Contains(styleExtensions, filepath.Ext(f.Name())) && f.Name() != templateFileName {
+			if !slices.Contains(styleExtensions, filepath.Ext(f.Name())) && f.Name() != templateFileName && f.Name() != epubCSSFileName {
 				continue
 			}
 			if !slices.Contains(styleNames, f.Name()) {
@@ -423,6 +455,19 @@ func IsStale(ms *manuscript.Manuscript) (bool, error) {
 	}
 
 	return false, nil
+}
+
+func resolveCoverImage(ms *manuscript.Manuscript, coverPath string) string {
+	if filepath.IsAbs(coverPath) {
+		return coverPath
+	}
+	if _, err := os.Stat(filepath.Join(ms.TargetDir, coverPath)); err == nil {
+		return filepath.Join(ms.TargetDir, coverPath)
+	}
+	if _, err := os.Stat(filepath.Join(ms.FiguresDir, coverPath)); err == nil {
+		return filepath.Join(ms.FiguresDir, coverPath)
+	}
+	return filepath.Join(ms.Root, coverPath)
 }
 
 func copyFile(src, dest string) error {

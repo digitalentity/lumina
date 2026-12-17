@@ -36,7 +36,7 @@ func TestMetadataTemplateDefaults(t *testing.T) {
 			t.Errorf("default metadata lacks %q", key)
 		}
 	}
-	for _, key := range []string{"toc", "papersize", "geometry", docx.PageBreaksKey, "mermaid"} {
+	for _, key := range []string{"toc", "papersize", "geometry", docx.PageBreaksKey, "cover-image", "mermaid"} {
 		if _, ok := meta[key]; ok {
 			t.Errorf("%q must be commented out by default", key)
 		}
@@ -49,7 +49,7 @@ func TestMetadataTemplateCommentedKeys(t *testing.T) {
 		"subtitle", "abstract", "lang", "link-citations", "numbersections",
 		"toc", "toc-depth", "toc-title",
 		"papersize", "geometry", "fontsize", "linestretch",
-		docx.PageBreaksKey, "figPrefix", "tblPrefix",
+		docx.PageBreaksKey, "cover-image", "figPrefix", "tblPrefix",
 		"mermaid",
 	}
 	for _, key := range keys {

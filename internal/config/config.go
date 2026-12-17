@@ -75,7 +75,7 @@ func LoadConfig(root string) (Config, error) {
 
 	defaultCfg := Config{
 		PDFEngine:  "xelatex",
-		Formats:    []string{"pdf", "docx", "tex", "zip"},
+		Formats:    []string{"pdf", "docx", "tex", "zip", "epub"},
 		Runner:     "host",
 		ToolsImage: "lumina-tools:latest",
 		Text: TextConfig{

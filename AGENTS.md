@@ -6,7 +6,7 @@ This file provides guidance to AI Agents when working with code in this reposito
 
 Lumina is a standalone Go CLI for the academic-writing pipeline: Mermaid
 diagrams, citation checking, bibliography pruning/formatting, prose linting,
-word-count enforcement, and PDF/DOCX/TeX/ZIP builds — driven from a project root
+word-count enforcement, and PDF/DOCX/EPUB/TeX/ZIP builds — driven from a project root
 containing one or more manuscript targets under `src/<target>/`. See `README.md` for the
 full user-facing command reference and config schema; don't duplicate it here.
 
@@ -27,7 +27,7 @@ Single package/test: `go test ./internal/citations/... -run TestName -v`
 - `main.go` → `cmd.Execute()`. Cobra command tree: `cmd/root.go` wires
   subcommands `cmd/build`, `cmd/lit`, `cmd/text`, plus
   top-level `cmd/log.go`, `cmd/init.go`, `cmd/clean.go`.
-- Commands operate on targets: `lumina build <target> [--pdf|--docx|--tex|...]`,
+- Commands operate on targets: `lumina build <target> [--pdf|--docx|--epub|--tex|...]`,
   `lumina log <target> [--terminal|--stat|--pdf]`,
   `lumina lit check <target>`, `lumina text words <target>`.
 - `internal/changelog`: extracts pure Go Git history (`go-git/v5`) for `src/<target>/manuscript.md`
@@ -49,7 +49,7 @@ Single package/test: `go test ./internal/citations/... -run TestName -v`
   each build. Renders Mermaid blocks to PNG (cached persistently by `SHA-256(block)[:16]`
   under `.lumina/figures/`), stages `src/<target>/figures/`, `references.bib`,
   target `metadata.yaml`, resolved CSL file, and template styles into `.lumina/build/`.
-- `internal/pandoc`: builds pandoc invocations for pdf/docx/tex targets.
+- `internal/pandoc`: builds pandoc invocations for pdf/docx/epub/tex targets.
 - `internal/bibtex`, `internal/citations`: bibliography parsing and
   in-manuscript citation-key extraction, shared by `lit check`/`lit
   prune`/`lit fmt`.
