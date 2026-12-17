@@ -203,4 +203,120 @@ BasedOnStyles = Vale
 			t.Errorf("expected [Default Medical], got %v", vocabs)
 		}
 	})
+
+	t.Run("glob sources alpha-sorted and concatenated", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "novel1")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		files := map[string]string{
+			"chapter_02.md": "# Chapter 2\n\nSecond.\n",
+			"chapter_01.md": "# Chapter 1\n\nFirst.\n",
+			"chapter_03.md": "# Chapter 3\n\nThird.",
+			"notes.md":      "# Notes (should not match)\n",
+			"metadata.yaml": "sources: \"chapter_*.md\"\n",
+		}
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(targetDir, name), []byte(body), 0644); err != nil {
+				t.Fatalf("failed to write %s: %v", name, err)
+			}
+		}
+
+		ms, err := Load("novel1")
+		if err != nil {
+			t.Fatalf("Load failed: %v", err)
+		}
+
+		if len(ms.Sources) != 3 {
+			t.Fatalf("expected 3 sources, got %d: %v", len(ms.Sources), ms.Sources)
+		}
+		expectedOrder := []string{
+			filepath.Join(targetDir, "chapter_01.md"),
+			filepath.Join(targetDir, "chapter_02.md"),
+			filepath.Join(targetDir, "chapter_03.md"),
+		}
+		for i, want := range expectedOrder {
+			if ms.Sources[i] != want {
+				t.Errorf("Sources[%d] = %q, want %q", i, ms.Sources[i], want)
+			}
+		}
+		if ms.Source != expectedOrder[0] {
+			t.Errorf("Source = %q, want %q", ms.Source, expectedOrder[0])
+		}
+
+		got, err := ms.ReadSource()
+		if err != nil {
+			t.Fatalf("ReadSource failed: %v", err)
+		}
+		wantBody := "# Chapter 1\n\nFirst.\n\n# Chapter 2\n\nSecond.\n\n# Chapter 3\n\nThird.\n"
+		if string(got) != wantBody {
+			t.Errorf("ReadSource() = %q, want %q", string(got), wantBody)
+		}
+	})
+
+	t.Run("multiple source patterns deduplicate and preserve pattern order", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "novel2")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		for name, body := range map[string]string{
+			"prologue.md":   "# Prologue\n",
+			"chapter_01.md": "# Chapter 1\n",
+			"chapter_02.md": "# Chapter 2\n",
+			"metadata.yaml": "sources:\n  - prologue.md\n  - chapter_*.md\n  - chapter_01.md\n",
+		} {
+			if err := os.WriteFile(filepath.Join(targetDir, name), []byte(body), 0644); err != nil {
+				t.Fatalf("failed to write %s: %v", name, err)
+			}
+		}
+
+		ms, err := Load("novel2")
+		if err != nil {
+			t.Fatalf("Load failed: %v", err)
+		}
+		rels := ms.RelSources()
+		want := []string{
+			filepath.Join("src", "novel2", "prologue.md"),
+			filepath.Join("src", "novel2", "chapter_01.md"),
+			filepath.Join("src", "novel2", "chapter_02.md"),
+		}
+		if len(rels) != len(want) {
+			t.Fatalf("RelSources() = %v, want %v", rels, want)
+		}
+		for i := range want {
+			if rels[i] != want[i] {
+				t.Errorf("RelSources()[%d] = %q, want %q", i, rels[i], want[i])
+			}
+		}
+	})
+
+	t.Run("glob matching no files returns ErrNoManuscript", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "novel3")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "metadata.yaml"), []byte("sources: \"chapter_*.md\"\n"), 0644); err != nil {
+			t.Fatalf("failed to write metadata: %v", err)
+		}
+
+		_, err := Load("novel3")
+		if !errors.Is(err, ErrNoManuscript) {
+			t.Errorf("expected ErrNoManuscript, got %v", err)
+		}
+	})
+
+	t.Run("source pattern escaping target directory is rejected", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "novel4")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "metadata.yaml"), []byte("sources: \"../*.md\"\n"), 0644); err != nil {
+			t.Fatalf("failed to write metadata: %v", err)
+		}
+
+		_, err := Load("novel4")
+		if err == nil {
+			t.Fatalf("expected error for escaping source pattern, got nil")
+		}
+	})
 }

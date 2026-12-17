@@ -36,7 +36,7 @@ func BuildPub(ms *manuscript.Manuscript, force bool) error {
 	// Check vale presence
 	if err := pandoc.CheckPresent(ms.Runner, "vale"); err == nil {
 		logx.Step("running Vale prose linter...")
-		if err := ms.Runner.Run("vale", []string{ms.RelSource()}, ms.Root); err != nil {
+		if err := ms.Runner.Run("vale", ms.RelSources(), ms.Root); err != nil {
 			return fmt.Errorf("gate 2 failed: Vale prose linter reported errors: %w", err)
 		}
 		logx.Success("gate 2 passed: prose linting")
@@ -63,7 +63,7 @@ func BuildPub(ms *manuscript.Manuscript, force bool) error {
 	}
 
 	// 4. Scan for TODO or {.todo} markers
-	mdContent, err := os.ReadFile(ms.Source)
+	mdContent, err := ms.ReadSource()
 	if err != nil {
 		return err
 	}

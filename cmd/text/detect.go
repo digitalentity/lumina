@@ -49,7 +49,7 @@ This is an advisory audit, not a blocking build gate.`,
 			return err
 		}
 
-		markdown, err := os.ReadFile(ms.Source)
+		markdown, err := ms.ReadSource()
 		if err != nil {
 			return err
 		}

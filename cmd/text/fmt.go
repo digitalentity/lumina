@@ -24,12 +24,13 @@ for consistent Markdown layout.`,
 			return err
 		}
 
-		logx.Step("formatting manuscript.md...")
-		if err := ms.Runner.Run("prettier", []string{"--write", ms.RelSource()}, ms.Root); err != nil {
+		logx.Step("formatting manuscript source...")
+		prettierArgs := append([]string{"--write"}, ms.RelSources()...)
+		if err := ms.Runner.Run("prettier", prettierArgs, ms.Root); err != nil {
 			return err
 		}
 
-		logx.Success("formatted manuscript.md")
+		logx.Success("formatted manuscript source")
 		return nil
 	},
 }

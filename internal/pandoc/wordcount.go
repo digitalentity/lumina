@@ -71,12 +71,8 @@ func CountWords(ms *manuscript.Manuscript) (int, error) {
 		return 0, fmt.Errorf("failed to write wordcount filter: %w", err)
 	}
 
-	args := []string{
-		"--lua-filter", filterPath,
-		ms.RelSource(),
-		"--to=plain",
-		"--quiet",
-	}
+	args := append([]string{"--lua-filter", filterPath}, ms.RelSources()...)
+	args = append(args, "--to=plain", "--quiet")
 
 	outBytes, err := ms.Runner.Capture("pandoc", args, ms.Root)
 	if err != nil {

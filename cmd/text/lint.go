@@ -30,7 +30,7 @@ configuration and styles from .vale.ini in the project root.`,
 		}
 
 		logx.Step("linting manuscript prose...")
-		if err := ms.Runner.Run("vale", []string{ms.RelSource()}, ms.Root); err != nil {
+		if err := ms.Runner.Run("vale", ms.RelSources(), ms.Root); err != nil {
 			return err
 		}
 

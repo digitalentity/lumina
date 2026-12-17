@@ -2,11 +2,14 @@
 package manuscript
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"lumina/internal/config"
 	"lumina/internal/runner"
@@ -15,23 +18,24 @@ import (
 // ErrNoTarget is returned when no target name is supplied.
 var ErrNoTarget = errors.New("target name required")
 
-// ErrNoManuscript is returned when manuscript.md is not found in the target directory.
-var ErrNoManuscript = errors.New("no manuscript.md found in target directory")
+// ErrNoManuscript is returned when no manuscript source files are found in the target directory.
+var ErrNoManuscript = errors.New("no manuscript source found in target directory")
 
 // Manuscript represents the target manuscript and project context.
 type Manuscript struct {
-	Root        string // Project root directory
-	ProjectRoot string // Same as Root
-	Target      string // Target name
-	TargetDir   string // Path to src/<target>
-	Source      string // Path to src/<target>/manuscript.md
-	BibPath     string // Path to src/<target>/references.bib
-	FiguresDir  string // Path to src/<target>/figures
-	LuminaDir   string // Path to .lumina
-	BuildDir    string // Path to build/
-	Stem        string // Output base filename (from Meta.Output or Target)
-	TemplateDir string // Path to templates/<Meta.Template>, or "" if none
-	CSLDir      string // Path to csl/
+	Root        string   // Project root directory
+	ProjectRoot string   // Same as Root
+	Target      string   // Target name
+	TargetDir   string   // Path to src/<target>
+	Source      string   // Path to primary source file (first entry in Sources)
+	Sources     []string // Resolved absolute paths to manuscript source files in order
+	BibPath     string   // Path to src/<target>/references.bib
+	FiguresDir  string   // Path to src/<target>/figures
+	LuminaDir   string   // Path to .lumina
+	BuildDir    string   // Path to build/
+	Stem        string   // Output base filename (from Meta.Output or Target)
+	TemplateDir string   // Path to templates/<Meta.Template>, or "" if none
+	CSLDir      string   // Path to csl/
 	Config      config.Config
 	Meta        config.LuminaMetadata
 	RawMeta     map[string]any // metadata.yaml with lumina-specific keys stripped, ready for pandoc
@@ -55,14 +59,6 @@ func LoadFrom(projectRoot, target string) (*Manuscript, error) {
 
 	root := filepath.Clean(projectRoot)
 	targetDir := filepath.Join(root, "src", target)
-	source := filepath.Join(targetDir, "manuscript.md")
-
-	if _, err := os.Stat(source); err != nil {
-		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%w: %s does not exist", ErrNoManuscript, source)
-		}
-		return nil, err
-	}
 
 	cfg, err := config.LoadConfig(root)
 	if err != nil {
@@ -73,6 +69,12 @@ func LoadFrom(projectRoot, target string) (*Manuscript, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	sources, err := resolveSources(targetDir, meta.Sources)
+	if err != nil {
+		return nil, err
+	}
+	source := sources[0]
 
 	stem := target
 	if strings.TrimSpace(meta.Output) != "" {
@@ -119,6 +121,7 @@ func LoadFrom(projectRoot, target string) (*Manuscript, error) {
 		Target:      target,
 		TargetDir:   targetDir,
 		Source:      source,
+		Sources:     sources,
 		BibPath:     filepath.Join(targetDir, "references.bib"),
 		FiguresDir:  filepath.Join(targetDir, "figures"),
 		LuminaDir:   filepath.Join(root, ".lumina"),
@@ -153,9 +156,134 @@ func (m *Manuscript) BuildPath(ext string) string {
 	return filepath.Join(m.BuildDir, m.Stem+"."+ext)
 }
 
-// RelSource returns the relative path from ProjectRoot to manuscript.md.
+// SourceFiles returns all resolved absolute manuscript source paths in order.
+// Falls back to Source when Sources is unset (e.g. in unit tests).
+func (m *Manuscript) SourceFiles() []string {
+	if len(m.Sources) > 0 {
+		return m.Sources
+	}
+	if m.Source != "" {
+		return []string{m.Source}
+	}
+	return []string{}
+}
+
+// RelSource returns the relative path from ProjectRoot to the primary source file.
 func (m *Manuscript) RelSource() string {
+	if m.Source != "" {
+		return m.RelPath(m.Source)
+	}
 	return filepath.Join("src", m.Target, "manuscript.md")
+}
+
+// RelSources returns the relative paths from ProjectRoot for all source files in order.
+func (m *Manuscript) RelSources() []string {
+	files := m.SourceFiles()
+	rels := make([]string, 0, len(files))
+	for _, f := range files {
+		rels = append(rels, m.RelPath(f))
+	}
+	return rels
+}
+
+// ReadSource reads and concatenates all manuscript source files in order.
+// Single-file manuscripts are returned verbatim; multi-file manuscripts are
+// joined with a blank line between files.
+func (m *Manuscript) ReadSource() ([]byte, error) {
+	files := m.SourceFiles()
+	if len(files) == 0 {
+		return nil, ErrNoManuscript
+	}
+	if len(files) == 1 {
+		return os.ReadFile(files[0])
+	}
+
+	var buf bytes.Buffer
+	for i, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read %s: %w", path, err)
+		}
+		if i > 0 {
+			buf.WriteString("\n\n")
+		}
+		buf.Write(bytes.TrimRight(data, "\r\n"))
+	}
+	buf.WriteByte('\n')
+	return buf.Bytes(), nil
+}
+
+// SourceModTime returns the most recent modification time across all source files.
+func (m *Manuscript) SourceModTime() (time.Time, error) {
+	files := m.SourceFiles()
+	if len(files) == 0 {
+		return time.Time{}, ErrNoManuscript
+	}
+
+	var latest time.Time
+	for _, path := range files {
+		fi, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if fi.ModTime().After(latest) {
+			latest = fi.ModTime()
+		}
+	}
+	return latest, nil
+}
+
+// resolveSources expands glob patterns (relative to targetDir) into an ordered,
+// deduplicated list of regular file paths. When patterns is empty, it defaults
+// to manuscript.md.
+func resolveSources(targetDir string, patterns []string) ([]string, error) {
+	if len(patterns) == 0 {
+		defaultPath := filepath.Join(targetDir, "manuscript.md")
+		if _, err := os.Stat(defaultPath); err != nil {
+			if os.IsNotExist(err) {
+				return nil, fmt.Errorf("%w: %s does not exist", ErrNoManuscript, defaultPath)
+			}
+			return nil, err
+		}
+		return []string{defaultPath}, nil
+	}
+
+	resolved := []string{}
+	seen := map[string]bool{}
+
+	for _, pattern := range patterns {
+		if filepath.IsAbs(pattern) {
+			return nil, fmt.Errorf("source pattern %q must be relative to target directory", pattern)
+		}
+		cleaned := filepath.Clean(pattern)
+		if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+			return nil, fmt.Errorf("source pattern %q escapes target directory", pattern)
+		}
+
+		matches, err := filepath.Glob(filepath.Join(targetDir, pattern))
+		if err != nil {
+			return nil, fmt.Errorf("invalid source glob %q: %w", pattern, err)
+		}
+		sort.Strings(matches)
+
+		for _, match := range matches {
+			fi, err := os.Stat(match)
+			if err != nil || fi.IsDir() {
+				continue
+			}
+			if seen[match] {
+				continue
+			}
+			seen[match] = true
+			resolved = append(resolved, match)
+		}
+	}
+
+	if len(resolved) == 0 {
+		return nil, fmt.Errorf("%w: no files matched %v in %s", ErrNoManuscript, patterns, targetDir)
+	}
+
+	return resolved, nil
 }
 
 // RelPath returns path p relative to ProjectRoot, or p if relative calculation fails.

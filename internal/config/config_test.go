@@ -302,6 +302,68 @@ acronyms:
 			})
 		}
 	})
+
+	t.Run("sources config variations", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			yaml    string
+			want    []string
+			wantErr bool
+		}{
+			{
+				name: "single glob string",
+				yaml: "sources: \"chapter_*.md\"\n",
+				want: []string{"chapter_*.md"},
+			},
+			{
+				name: "list of globs",
+				yaml: "sources:\n  - prologue.md\n  - chapter_*.md\n  - epilogue.md\n",
+				want: []string{"prologue.md", "chapter_*.md", "epilogue.md"},
+			},
+			{
+				name: "null sources",
+				yaml: "sources: null\n",
+				want: nil,
+			},
+			{
+				name:    "non-string entry rejects",
+				yaml:    "sources:\n  - 123\n",
+				wantErr: true,
+			},
+			{
+				name:    "map sources rejects",
+				yaml:    "sources:\n  glob: chapter_*.md\n",
+				wantErr: true,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				subDir := filepath.Join(tempDir, "sources-"+tc.name)
+				_ = os.MkdirAll(subDir, 0755)
+				if err := os.WriteFile(filepath.Join(subDir, "metadata.yaml"), []byte(tc.yaml), 0644); err != nil {
+					t.Fatalf("failed to write metadata file: %v", err)
+				}
+
+				m, raw, err := LoadMetadata(subDir)
+				if tc.wantErr {
+					if err == nil {
+						t.Fatalf("expected error, got nil")
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if !reflect.DeepEqual(m.Sources, tc.want) {
+					t.Errorf("sources = %v, want %v", m.Sources, tc.want)
+				}
+				if _, ok := raw["sources"]; ok {
+					t.Errorf("expected raw to not contain 'sources', got %+v", raw)
+				}
+			})
+		}
+	})
 }
 
 func TestAcroSchema(t *testing.T) {

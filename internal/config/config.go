@@ -63,6 +63,7 @@ type LuminaMetadata struct {
 	WordLimit int           `yaml:"wordlimit"`
 	Output    string        `yaml:"output"`
 	Template  string        `yaml:"template"`
+	Sources   []string      `yaml:"sources"`
 	Mermaid   MermaidConfig `yaml:"mermaid"`
 }
 
@@ -190,6 +191,18 @@ func LoadMetadata(dirOrPath string) (LuminaMetadata, map[string]any, error) {
 		delete(raw, "template")
 	}
 
+	// Extract and parse sources if present (single glob string or list of glob strings).
+	if val, ok := raw["sources"]; ok {
+		delete(raw, "sources")
+		if val != nil {
+			sources, err := parseStringOrSlice(val, "metadata.yaml: sources")
+			if err != nil {
+				return LuminaMetadata{}, nil, err
+			}
+			meta.Sources = sources
+		}
+	}
+
 	// Extract, validate, and parse mermaid if present.
 	if val, ok := raw["mermaid"]; ok {
 		delete(raw, "mermaid")
@@ -279,5 +292,33 @@ func asInt(val any) (int, bool) {
 		return int(v), true
 	default:
 		return 0, false
+	}
+}
+
+// parseStringOrSlice parses a YAML value that may be a single string or a list
+// of strings, returning trimmed non-empty entries.
+func parseStringOrSlice(val any, field string) ([]string, error) {
+	switch v := val.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return nil, nil
+		}
+		return []string{trimmed}, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("%s: expected string entry, got %T", field, item)
+			}
+			trimmed := strings.TrimSpace(s)
+			if trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("%s: expected a string or a list of strings, got %T", field, val)
 	}
 }

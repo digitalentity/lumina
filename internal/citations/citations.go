@@ -156,7 +156,7 @@ func Check(ms *manuscript.Manuscript) (Result, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			// If references.bib doesn't exist, all citations are missing
-			mdContent, err := os.ReadFile(ms.Source)
+			mdContent, err := ms.ReadSource()
 			if err != nil {
 				return Result{Missing: []string{}}, err
 			}
@@ -182,7 +182,7 @@ func Check(ms *manuscript.Manuscript) (Result, error) {
 	}
 
 	// Extract cited keys from manuscript
-	mdContent, err := os.ReadFile(ms.Source)
+	mdContent, err := ms.ReadSource()
 	if err != nil {
 		return Result{Missing: []string{}}, err
 	}

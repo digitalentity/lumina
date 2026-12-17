@@ -88,12 +88,12 @@ func texIsStale(ms *manuscript.Manuscript) (bool, error) {
 		return false, err
 	}
 
-	srcStat, err := os.Stat(ms.Source)
+	srcModTime, err := ms.SourceModTime()
 	if err != nil {
 		return false, err
 	}
 
-	return srcStat.ModTime().After(texStat.ModTime()), nil
+	return srcModTime.After(texStat.ModTime()), nil
 }
 
 func copyFile(src, dest string) error {

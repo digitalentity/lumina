@@ -56,10 +56,10 @@ func Run(ms *manuscript.Manuscript, opts Options) error {
 		return fmt.Errorf("failed to create figures cache directory: %w", err)
 	}
 
-	// 2. Read source manuscript.md
-	content, err := os.ReadFile(ms.Source)
+	// 2. Read source manuscript file(s)
+	content, err := ms.ReadSource()
 	if err != nil {
-		return fmt.Errorf("failed to read manuscript.md: %w", err)
+		return fmt.Errorf("failed to read manuscript source: %w", err)
 	}
 
 	// 3. Find Mermaid blocks and prepare replacements
@@ -288,12 +288,12 @@ func IsStale(ms *manuscript.Manuscript) (bool, error) {
 
 	destTime := destStat.ModTime()
 
-	// Check manuscript.md
-	srcStat, err := os.Stat(ms.Source)
+	// Check source file(s)
+	srcModTime, err := ms.SourceModTime()
 	if err != nil {
 		return false, err
 	}
-	if srcStat.ModTime().After(destTime) {
+	if srcModTime.After(destTime) {
 		return true, nil
 	}
 

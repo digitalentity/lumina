@@ -2,7 +2,6 @@ package lit
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -35,7 +34,7 @@ and --yes to skip the confirmation prompt.`,
 			return err
 		}
 
-		mdContent, err := os.ReadFile(ms.Source)
+		mdContent, err := ms.ReadSource()
 		if err != nil {
 			return err
 		}
