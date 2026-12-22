@@ -119,6 +119,60 @@ func TestResultReport(t *testing.T) {
 	})
 }
 
+func TestExtractCitationsFromSlidesAndCheck(t *testing.T) {
+	slides := `---
+marp: true
+---
+<!-- @ignoredComment -->
+<style>
+@import url('font.css');
+@media print { body { color: black; } }
+</style>
+# Slide 1
+
+<div class="card">
+  See [@slideOnly2025].
+</div>
+
+Email: first.last@example.com
+`
+	keys := ExtractCitationsFromSlides(slides)
+	if !keys["slideOnly2025"] {
+		t.Errorf("expected slideOnly2025 to be extracted, got %v", keys)
+	}
+	for _, forbidden := range []string{"ignoredComment", "import", "media", "example.com"} {
+		if keys[forbidden] {
+			t.Errorf("did not expect %q in extracted slide keys: %v", forbidden, keys)
+		}
+	}
+
+	// Verify Check unions manuscript + slides citations.
+	dir := t.TempDir()
+	mPath := filepath.Join(dir, "manuscript.md")
+	sPath := filepath.Join(dir, "slides.md")
+	bPath := filepath.Join(dir, "references.bib")
+	_ = os.WriteFile(mPath, []byte("Paper cites @paperKey.\n"), 0644)
+	_ = os.WriteFile(sPath, []byte("<div>[@slideKey] and [@missingSlideKey]</div>\n"), 0644)
+	_ = os.WriteFile(bPath, []byte(`
+@article{paperKey, author={A}, title={T1}, journal={J}, year={2024}}
+@article{slideKey, author={B}, title={T2}, journal={J}, year={2025}}
+`), 0644)
+
+	ms := &manuscript.Manuscript{
+		Root:         dir,
+		Source:       mPath,
+		SlidesSource: sPath,
+		BibPath:      bPath,
+	}
+	res, err := Check(ms)
+	if err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if len(res.Missing) != 1 || res.Missing[0] != "missingSlideKey" {
+		t.Errorf("expected Missing=[missingSlideKey], got %v", res.Missing)
+	}
+}
+
 // captureReport runs Result.Report with stderr redirected so the test does
 // not spam its own output, returning the boolean Report reports.
 func captureReport(t *testing.T, res Result) bool {

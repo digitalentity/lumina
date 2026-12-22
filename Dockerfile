@@ -87,11 +87,16 @@ RUN mkdir -p /styles \
     && chmod -R 755 /styles \
     && rm /tmp/vale.ini
 
-# Pre-install global npm packages (prettier, and mmdc via @mermaid-js/mermaid-cli)
+# Pre-install global npm packages (prettier, mmdc via @mermaid-js/mermaid-cli, and marp via @marp-team/marp-cli)
 # Configure shared Puppeteer cache so non-root container runs can access headless Chrome
 ENV PUPPETEER_CACHE_DIR=/opt/puppeteer
-RUN npm install -g prettier @mermaid-js/mermaid-cli@11.16.0 \
-    && chmod -R 755 /opt/puppeteer
+ENV CHROME_PATH=/usr/local/bin/chromium
+ENV CHROME_NO_SANDBOX=1
+RUN npm install -g prettier @mermaid-js/mermaid-cli@11.16.0 @marp-team/marp-cli@4.1.2 \
+    && chmod -R 755 /opt/puppeteer \
+    && CHROME_BIN="$(find /opt/puppeteer -type f -name chrome | head -n 1)" \
+    && test -n "$CHROME_BIN" \
+    && ln -sf "$CHROME_BIN" /usr/local/bin/chromium
 
 # Install merman-cli binary from builder stage
 COPY --from=mermaid-builder /install/bin/merman-cli /usr/local/bin/merman-cli

@@ -8,12 +8,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/yuin/goldmark"
 	gast "github.com/yuin/goldmark/ast"
 	gtext "github.com/yuin/goldmark/text"
 	"lumina/internal/config"
+	"lumina/internal/logx"
+	"lumina/internal/manuscript"
 	"lumina/internal/runner"
 )
 
@@ -224,4 +227,89 @@ func extendThroughClosingFence(source []byte, pos int) int {
 		}
 	}
 	return end
+}
+
+// ProcessMermaid finds Mermaid code blocks in content, renders any uncached
+// diagrams into <ms.LuminaDir>/figures/ (or re-renders when force is true),
+// copies them into figuresDir, and returns content with Mermaid blocks replaced
+// by Markdown image links pointing to figures/mermaid-<hash>.png.
+func ProcessMermaid(ms *manuscript.Manuscript, content []byte, figuresDir string, force bool) ([]byte, error) {
+	renderer := ms.Meta.Mermaid.Renderer
+	if renderer == "" {
+		renderer = config.DefaultMermaidRenderer
+	}
+
+	rConfig, ok := mermaidRenderers[renderer]
+	if !ok {
+		return nil, fmt.Errorf("unknown mermaid renderer %q", renderer)
+	}
+
+	replacements, mmds := FindMermaidBlocks(content, figuresDir, renderer)
+	if len(mmds) == 0 {
+		return content, nil
+	}
+
+	persistentMermaidDir := filepath.Join(ms.LuminaDir, "figures")
+	if err := os.MkdirAll(persistentMermaidDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create figures cache directory: %w", err)
+	}
+	if err := os.MkdirAll(figuresDir, 0755); err != nil {
+		return nil, fmt.Errorf("failed to create intermediate figures directory: %w", err)
+	}
+
+	toolChecked := false
+	checkTool := func() error {
+		if toolChecked {
+			return nil
+		}
+		if err := ms.Runner.CheckPresent(rConfig.tool); err != nil {
+			source := "default"
+			if ms.Meta.Mermaid.Explicit {
+				if ms.Target != "" {
+					source = fmt.Sprintf("mermaid.renderer in src/%s/metadata.yaml", ms.Target)
+				} else {
+					source = "mermaid.renderer in metadata.yaml"
+				}
+			}
+			return fmt.Errorf("Mermaid renderer %q (%s) requires %s: %w", renderer, source, rConfig.tool, err)
+		}
+		toolChecked = true
+		return nil
+	}
+
+	for _, mmd := range mmds {
+		cachePath := filepath.Join(persistentMermaidDir, filepath.Base(mmd.path))
+		_, statErr := os.Stat(cachePath)
+		if os.IsNotExist(statErr) || force {
+			if err := checkTool(); err != nil {
+				return nil, err
+			}
+			logx.Step("rendering Mermaid diagram %s...", filepath.Base(mmd.path))
+			if err := RenderMermaid(ms.Runner, renderer, mmd.code, cachePath, ms.LuminaDir); err != nil {
+				return nil, err
+			}
+		} else {
+			logx.Info("Mermaid diagram %s unchanged, using cache", filepath.Base(mmd.path))
+		}
+		if err := copyFile(cachePath, mmd.path); err != nil {
+			return nil, fmt.Errorf("failed to stage Mermaid diagram: %w", err)
+		}
+	}
+
+	sort.Slice(replacements, func(i, j int) bool {
+		return replacements[i].start < replacements[j].start
+	})
+
+	var out bytes.Buffer
+	prev := 0
+	for _, r := range replacements {
+		if r.start < prev {
+			continue
+		}
+		out.Write(content[prev:r.start])
+		out.WriteString(r.text)
+		prev = r.end
+	}
+	out.Write(content[prev:])
+	return out.Bytes(), nil
 }

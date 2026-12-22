@@ -26,6 +26,34 @@ const DefaultMermaidRenderer = MermaidRendererMerman
 // MermaidRenderers lists valid renderer names in documentation order.
 var MermaidRenderers = []string{MermaidRendererMerman, MermaidRendererMmdc}
 
+// SlideFormats lists valid slide output formats.
+var SlideFormats = []string{"html", "pdf", "pptx"}
+
+// DefaultSlideRefsPerSlide is the default number of references per slide page.
+const DefaultSlideRefsPerSlide = 8
+
+// SlidesGlobalConfig holds project-level slide defaults from lumina.yaml.
+type SlidesGlobalConfig struct {
+	Formats []string `yaml:"formats"`
+}
+
+// SlidesMetadata holds per-target slide settings from metadata.yaml.
+type SlidesMetadata struct {
+	Theme        string   `yaml:"theme"`
+	Formats      []string `yaml:"formats"`
+	Source       string   `yaml:"source"`
+	RefsPerSlide *int     `yaml:"refs-per-slide"`
+}
+
+// EffectiveRefsPerSlide returns the configured references-per-slide limit,
+// defaulting to DefaultSlideRefsPerSlide when unset. Zero disables pagination.
+func (s SlidesMetadata) EffectiveRefsPerSlide() int {
+	if s.RefsPerSlide == nil {
+		return DefaultSlideRefsPerSlide
+	}
+	return *s.RefsPerSlide
+}
+
 // MermaidConfig holds the target's mermaid: map.
 type MermaidConfig struct {
 	Renderer string // always one of MermaidRenderers after LoadMetadata
@@ -34,11 +62,12 @@ type MermaidConfig struct {
 
 // Config represents tool-specific configurations from lumina.yaml.
 type Config struct {
-	PDFEngine  string     `yaml:"pdf-engine"`
-	Formats    []string   `yaml:"formats"`
-	Runner     string     `yaml:"runner"`
-	ToolsImage string     `yaml:"tools-image"`
-	Text       TextConfig `yaml:"text"`
+	PDFEngine  string             `yaml:"pdf-engine"`
+	Formats    []string           `yaml:"formats"`
+	Runner     string             `yaml:"runner"`
+	ToolsImage string             `yaml:"tools-image"`
+	Text       TextConfig         `yaml:"text"`
+	Slides     SlidesGlobalConfig `yaml:"slides"`
 }
 
 // TextConfig holds config scoped to `lumina text` subcommands. It is the
@@ -60,11 +89,12 @@ const defaultDetectThreshold = 60
 
 // LuminaMetadata contains custom metadata processed by lumina itself.
 type LuminaMetadata struct {
-	WordLimit int           `yaml:"wordlimit"`
-	Output    string        `yaml:"output"`
-	Template  string        `yaml:"template"`
-	Sources   []string      `yaml:"sources"`
-	Mermaid   MermaidConfig `yaml:"mermaid"`
+	WordLimit int            `yaml:"wordlimit"`
+	Output    string         `yaml:"output"`
+	Template  string         `yaml:"template"`
+	Sources   []string       `yaml:"sources"`
+	Mermaid   MermaidConfig  `yaml:"mermaid"`
+	Slides    SlidesMetadata `yaml:"slides"`
 }
 
 // LoadConfig reads lumina.yaml from root. If file doesn't exist, returns default Config.
@@ -83,6 +113,9 @@ func LoadConfig(root string) (Config, error) {
 				Threshold:     defaultDetectThreshold,
 				IgnorePhrases: []string{},
 			},
+		},
+		Slides: SlidesGlobalConfig{
+			Formats: []string{"html", "pdf"},
 		},
 	}
 
@@ -123,6 +156,9 @@ func LoadConfig(root string) (Config, error) {
 	}
 	if cfg.Text.Detect.IgnorePhrases == nil {
 		cfg.Text.Detect.IgnorePhrases = defaultCfg.Text.Detect.IgnorePhrases
+	}
+	if len(cfg.Slides.Formats) == 0 {
+		cfg.Slides.Formats = defaultCfg.Slides.Formats
 	}
 
 	return cfg, nil
@@ -251,6 +287,18 @@ func LoadMetadata(dirOrPath string) (LuminaMetadata, map[string]any, error) {
 		}
 	}
 
+	// Extract, validate, and parse slides if present.
+	if val, ok := raw["slides"]; ok {
+		delete(raw, "slides")
+		if val != nil {
+			slidesMeta, err := parseSlidesMetadata(val)
+			if err != nil {
+				return LuminaMetadata{}, nil, err
+			}
+			meta.Slides = slidesMeta
+		}
+	}
+
 	// Reshape acronyms for pandoc-acro, if present. Left as-is if it
 	// doesn't match the expected `KEY: "definition"` shape.
 	if val, ok := raw["acronyms"]; ok {
@@ -321,4 +369,94 @@ func parseStringOrSlice(val any, field string) ([]string, error) {
 	default:
 		return nil, fmt.Errorf("%s: expected a string or a list of strings, got %T", field, val)
 	}
+}
+
+func parseSlidesMetadata(val any) (SlidesMetadata, error) {
+	var m map[string]any
+	switch typed := val.(type) {
+	case map[string]any:
+		m = typed
+	case map[any]any:
+		m = make(map[string]any, len(typed))
+		for k, v := range typed {
+			m[fmt.Sprint(k)] = v
+		}
+	default:
+		return SlidesMetadata{}, errors.New("metadata.yaml: slides: must be a map")
+	}
+
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var out SlidesMetadata
+	for _, k := range keys {
+		v := m[k]
+		switch k {
+		case "theme":
+			if v == nil {
+				continue
+			}
+			s, ok := v.(string)
+			if !ok {
+				return SlidesMetadata{}, errors.New("metadata.yaml: slides.theme: must be a string")
+			}
+			out.Theme = strings.TrimSpace(s)
+		case "formats":
+			if v == nil {
+				continue
+			}
+			fmts, err := parseStringOrSlice(v, "metadata.yaml: slides.formats")
+			if err != nil {
+				return SlidesMetadata{}, err
+			}
+			for _, f := range fmts {
+				if !slices.Contains(SlideFormats, f) {
+					return SlidesMetadata{}, fmt.Errorf(
+						"metadata.yaml: slides.formats: unknown format %q (want %s)",
+						f,
+						strings.Join(SlideFormats, ", "),
+					)
+				}
+			}
+			out.Formats = fmts
+		case "source":
+			if v == nil {
+				continue
+			}
+			s, ok := v.(string)
+			if !ok {
+				return SlidesMetadata{}, errors.New("metadata.yaml: slides.source: must be a string")
+			}
+			s = strings.TrimSpace(s)
+			if s != "" {
+				if filepath.IsAbs(s) {
+					return SlidesMetadata{}, fmt.Errorf("metadata.yaml: slides.source: %q must be relative to target directory", s)
+				}
+				cleaned := filepath.Clean(s)
+				if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) {
+					return SlidesMetadata{}, fmt.Errorf("metadata.yaml: slides.source: %q escapes target directory", s)
+				}
+				out.Source = cleaned
+			}
+		case "refs-per-slide":
+			if v == nil {
+				continue
+			}
+			n, ok := asInt(v)
+			if !ok {
+				return SlidesMetadata{}, errors.New("metadata.yaml: slides.refs-per-slide: must be an integer")
+			}
+			if n < 0 {
+				return SlidesMetadata{}, errors.New("metadata.yaml: slides.refs-per-slide: must be >= 0")
+			}
+			out.RefsPerSlide = &n
+		default:
+			return SlidesMetadata{}, fmt.Errorf("metadata.yaml: slides: unknown key %q", k)
+		}
+	}
+
+	return out, nil
 }

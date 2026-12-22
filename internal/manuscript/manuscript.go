@@ -21,25 +21,29 @@ var ErrNoTarget = errors.New("target name required")
 // ErrNoManuscript is returned when no manuscript source files are found in the target directory.
 var ErrNoManuscript = errors.New("no manuscript source found in target directory")
 
+// ErrNoSlides is returned when no slides source file is found in the target directory.
+var ErrNoSlides = errors.New("no slides source found in target directory")
+
 // Manuscript represents the target manuscript and project context.
 type Manuscript struct {
-	Root        string   // Project root directory
-	ProjectRoot string   // Same as Root
-	Target      string   // Target name
-	TargetDir   string   // Path to src/<target>
-	Source      string   // Path to primary source file (first entry in Sources)
-	Sources     []string // Resolved absolute paths to manuscript source files in order
-	BibPath     string   // Path to src/<target>/references.bib
-	FiguresDir  string   // Path to src/<target>/figures
-	LuminaDir   string   // Path to .lumina
-	BuildDir    string   // Path to build/
-	Stem        string   // Output base filename (from Meta.Output or Target)
-	TemplateDir string   // Path to templates/<Meta.Template>, or "" if none
-	CSLDir      string   // Path to csl/
-	Config      config.Config
-	Meta        config.LuminaMetadata
-	RawMeta     map[string]any // metadata.yaml with lumina-specific keys stripped, ready for pandoc
-	Runner      runner.Runner
+	Root         string   // Project root directory
+	ProjectRoot  string   // Same as Root
+	Target       string   // Target name
+	TargetDir    string   // Path to src/<target>
+	Source       string   // Path to primary source file (first entry in Sources)
+	Sources      []string // Resolved absolute paths to manuscript source files in order
+	SlidesSource string   // Resolved absolute path to slides.md (or ""), optional
+	BibPath      string   // Path to src/<target>/references.bib
+	FiguresDir   string   // Path to src/<target>/figures
+	LuminaDir    string   // Path to .lumina
+	BuildDir     string   // Path to build/
+	Stem         string   // Output base filename (from Meta.Output or Target)
+	TemplateDir  string   // Path to templates/<Meta.Template>, or "" if none
+	CSLDir       string   // Path to csl/
+	Config       config.Config
+	Meta         config.LuminaMetadata
+	RawMeta      map[string]any // metadata.yaml with lumina-specific keys stripped, ready for pandoc
+	Runner       runner.Runner
 }
 
 // Load resolves the Manuscript for the given target from the current working directory.
@@ -70,11 +74,21 @@ func LoadFrom(projectRoot, target string) (*Manuscript, error) {
 		return nil, err
 	}
 
-	sources, err := resolveSources(targetDir, meta.Sources)
+	slidesSource, err := resolveSlidesSource(targetDir, meta.Slides.Source)
 	if err != nil {
 		return nil, err
 	}
-	source := sources[0]
+
+	sources, err := resolveSources(targetDir, meta.Sources)
+	var source string
+	if err != nil {
+		if !errors.Is(err, ErrNoManuscript) || slidesSource == "" {
+			return nil, err
+		}
+		sources = []string{}
+	} else {
+		source = sources[0]
+	}
 
 	stem := target
 	if strings.TrimSpace(meta.Output) != "" {
@@ -116,23 +130,24 @@ func LoadFrom(projectRoot, target string) (*Manuscript, error) {
 	run := runner.New(cfg, root)
 
 	return &Manuscript{
-		Root:        root,
-		ProjectRoot: root,
-		Target:      target,
-		TargetDir:   targetDir,
-		Source:      source,
-		Sources:     sources,
-		BibPath:     filepath.Join(targetDir, "references.bib"),
-		FiguresDir:  filepath.Join(targetDir, "figures"),
-		LuminaDir:   filepath.Join(root, ".lumina"),
-		BuildDir:    filepath.Join(root, "build"),
-		Stem:        stem,
-		TemplateDir: templateDir,
-		CSLDir:      filepath.Join(root, "csl"),
-		Config:      cfg,
-		Meta:        meta,
-		RawMeta:     rawMeta,
-		Runner:      run,
+		Root:         root,
+		ProjectRoot:  root,
+		Target:       target,
+		TargetDir:    targetDir,
+		Source:       source,
+		Sources:      sources,
+		SlidesSource: slidesSource,
+		BibPath:      filepath.Join(targetDir, "references.bib"),
+		FiguresDir:   filepath.Join(targetDir, "figures"),
+		LuminaDir:    filepath.Join(root, ".lumina"),
+		BuildDir:     filepath.Join(root, "build"),
+		Stem:         stem,
+		TemplateDir:  templateDir,
+		CSLDir:       filepath.Join(root, "csl"),
+		Config:       cfg,
+		Meta:         meta,
+		RawMeta:      rawMeta,
+		Runner:       run,
 	}, nil
 }
 
@@ -154,6 +169,56 @@ func (m *Manuscript) IntermediateMeta() string {
 // BuildPath returns the path to the final build artifact with the given extension.
 func (m *Manuscript) BuildPath(ext string) string {
 	return filepath.Join(m.BuildDir, m.Stem+"."+ext)
+}
+
+// HasManuscript reports whether this target has manuscript source files.
+func (m *Manuscript) HasManuscript() bool {
+	return len(m.SourceFiles()) > 0
+}
+
+// HasSlides reports whether this target has a slides source file.
+func (m *Manuscript) HasSlides() bool {
+	return m.SlidesSource != ""
+}
+
+// ReadSlides reads the slides source file.
+func (m *Manuscript) ReadSlides() ([]byte, error) {
+	if m.SlidesSource == "" {
+		return nil, ErrNoSlides
+	}
+	return os.ReadFile(m.SlidesSource)
+}
+
+// SlidesModTime returns the modification time of the slides source file.
+func (m *Manuscript) SlidesModTime() (time.Time, error) {
+	if m.SlidesSource == "" {
+		return time.Time{}, ErrNoSlides
+	}
+	fi, err := os.Stat(m.SlidesSource)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return fi.ModTime(), nil
+}
+
+// LuminaSlidesDir returns the path to the intermediate slides staging directory (.lumina/slides).
+func (m *Manuscript) LuminaSlidesDir() string {
+	return filepath.Join(m.LuminaDir, "slides")
+}
+
+// IntermediateSlides returns the path to the preprocessed slides source.
+func (m *Manuscript) IntermediateSlides() string {
+	return filepath.Join(m.LuminaSlidesDir(), "slides.md")
+}
+
+// IntermediateSlidesMeta returns the path to the preprocessed slides metadata.yaml.
+func (m *Manuscript) IntermediateSlidesMeta() string {
+	return filepath.Join(m.LuminaSlidesDir(), "metadata.yaml")
+}
+
+// SlidesBuildPath returns the path to the final slide build artifact with the given extension.
+func (m *Manuscript) SlidesBuildPath(ext string) string {
+	return filepath.Join(m.BuildDir, m.Stem+"_slides."+ext)
 }
 
 // SourceFiles returns all resolved absolute manuscript source paths in order.
@@ -284,6 +349,30 @@ func resolveSources(targetDir string, patterns []string) ([]string, error) {
 	}
 
 	return resolved, nil
+}
+
+func resolveSlidesSource(targetDir, configured string) (string, error) {
+	if configured != "" {
+		path := filepath.Join(targetDir, configured)
+		fi, err := os.Stat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return "", fmt.Errorf("%w: %s does not exist", ErrNoSlides, path)
+			}
+			return "", err
+		}
+		if fi.IsDir() {
+			return "", fmt.Errorf("%w: %s is a directory", ErrNoSlides, path)
+		}
+		return path, nil
+	}
+
+	defaultPath := filepath.Join(targetDir, "slides.md")
+	fi, err := os.Stat(defaultPath)
+	if err != nil || fi.IsDir() {
+		return "", nil
+	}
+	return defaultPath, nil
 }
 
 // RelPath returns path p relative to ProjectRoot, or p if relative calculation fails.

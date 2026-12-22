@@ -8,6 +8,8 @@ import (
 	"lumina/internal/scaffold"
 )
 
+var initSlidesFlag bool
+
 var initCmd = &cobra.Command{
 	Use:   "init <target>",
 	Short: "Scaffold a new manuscript target and project files",
@@ -17,6 +19,7 @@ If project-level files (lumina.yaml, csl/, templates/default/, .vale.ini, .gitig
 are missing from the current directory, they are initialized as well.
 Existing files are never overwritten.`,
 	Example: `  lumina init paper1
+  lumina init paper1 --slides
   lumina init journal-submission`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -25,10 +28,14 @@ Existing files are never overwritten.`,
 		if err != nil {
 			return err
 		}
-		if err := scaffold.Init(cwd, target); err != nil {
+		if err := scaffold.InitWithOptions(cwd, target, scaffold.InitOptions{Slides: initSlidesFlag}); err != nil {
 			return err
 		}
 		logx.Success("target %q scaffolded in src/%s", target, target)
 		return nil
 	},
+}
+
+func init() {
+	initCmd.Flags().BoolVar(&initSlidesFlag, "slides", false, "Also scaffold a starter Marp slides.md deck")
 }

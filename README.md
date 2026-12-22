@@ -70,6 +70,7 @@ When running in host mode (`runner: host`), Lumina orchestrates external tools f
 | **mmdc** (`@mermaid-js/mermaid-cli`) | Browser-based Mermaid renderer (optional, when `mermaid.renderer: mmdc`) | `>= 10.0` |
 | **Vale** | Prose style, grammar, and editorial rules linter | `>= 3.0` |
 | **Prettier** | Opinionated Markdown formatting | `>= 3.0` |
+| **Marp CLI** (`@marp-team/marp-cli`) | Marp slide deck rendering (HTML, PDF, PPTX) | `>= 4.0` |
 | **zip** | Submission archive packaging | System standard |
 
 ### Building from Source
@@ -218,12 +219,12 @@ my-research/
 Scaffold project root files and an initial manuscript target under `src/<target>/`. Existing files are never overwritten.
 
 ```sh
-lumina init <target>
+lumina init <target> [--slides]
 ```
 
 **Created Assets:**
 - Root: `lumina.yaml`, `.vale.ini`, `.gitignore`, `csl/.gitkeep`, `templates/default/.gitkeep`, `vocab/Default/{accept.txt,reject.txt}`.
-- Target: `src/<target>/manuscript.md`, `metadata.yaml`, `references.bib`, `figures/.gitkeep`, `literature/.gitkeep`.
+- Target: `src/<target>/manuscript.md`, `metadata.yaml`, `references.bib`, `figures/.gitkeep`, `literature/.gitkeep` (plus starter `slides.md` when `--slides` is passed).
 
 #### `lumina clean`
 
@@ -254,6 +255,10 @@ lumina build <target> [flags]
 | `--epub` | Compile target to EPUB3 ebook (`build/<output>.epub`). |
 | `--tex` | Export standalone, self-contained LaTeX source (`build/<output>.tex`). |
 | `--zip` | Package submission archive with `.tex`, `.bib`, styles, and figures (`build/<output>.zip`). |
+| `--slides` | Compile Marp slides (`src/<target>/slides.md`) in all configured slide formats (default: HTML + PDF). |
+| `--slides-html` | Compile Marp slides to HTML (`build/<output>_slides.html`). |
+| `--slides-pdf` | Compile Marp slides to PDF (`build/<output>_slides.pdf`). |
+| `--slides-pptx` | Compile Marp slides to PPTX (`build/<output>_slides.pptx`). |
 | `--pub` | Execute pre-submission publication gates and produce dated release artifacts. |
 | `--preprocess` | Execute preprocessing, diagram compilation, and staging without compiling targets. |
 | `-f, --force` | Bypass cached intermediate assets and force re-rendering of all Mermaid diagrams. |
@@ -360,6 +365,12 @@ formats:
 # Toolchain execution mode: host (local PATH) or docker (isolated container)
 runner: host                         # Options: host | docker
 tools-image: lumina-tools:latest     # Used when runner is 'docker'
+
+# Default slide formats compiled by `lumina build <target> --slides`
+slides:
+  formats:
+    - html
+    - pdf
 ```
 
 ### Environment Variables (`.env`)
@@ -385,6 +396,11 @@ template: "default"                  # Template folder under templates/<template
 wordlimit: 8500                      # Word limit cap (0 = unlimited)
 mermaid:
   renderer: merman                   # Mermaid renderer: merman (default) | mmdc
+slides:
+  theme: academic                    # Optional: custom CSS theme or Marp built-in (default, gaia, uncover)
+  formats: [html, pdf]               # Optional: overrides lumina.yaml slides.formats (html, pdf, pptx)
+  source: slides.md                  # Optional: relative path to slide deck (default: slides.md)
+  refs-per-slide: 8                  # Optional: references per slide page (default: 8; 0 disables pagination)
 
 # ==============================================================================
 # Acronym Declarations (Reshaped automatically for pandoc-acro)

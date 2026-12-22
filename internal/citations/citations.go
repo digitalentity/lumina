@@ -134,6 +134,121 @@ func ExtractCitations(mdContent string) map[string]bool {
 	return keys
 }
 
+var (
+	htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
+	styleBlockRe  = regexp.MustCompile(`(?is)<style(?:\s[^>]*)?>.*?</style>`)
+	scriptBlockRe = regexp.MustCompile(`(?is)<script(?:\s[^>]*)?>.*?</script>`)
+)
+
+// ExtractCitationsFromSlides returns the set of citation keys referenced in a
+// Marp slide deck. Unlike ExtractCitations, it scans raw HTML blocks (e.g.
+// `<div class="card">[@key]</div>`) while still skipping YAML frontmatter,
+// fenced/indented code blocks, code spans, HTML comments, and <style>/<script>.
+func ExtractCitationsFromSlides(mdContent string) map[string]bool {
+	body := stripLeadingFrontmatter(mdContent)
+	source := []byte(body)
+	sanitized := append([]byte(nil), source...)
+
+	doc := goldmark.DefaultParser().Parse(gtext.NewReader(source))
+	_ = gast.Walk(doc, func(n gast.Node, entering bool) (gast.WalkStatus, error) {
+		if !entering {
+			return gast.WalkContinue, nil
+		}
+		switch v := n.(type) {
+		case *gast.CodeSpan:
+			for c := v.FirstChild(); c != nil; c = c.NextSibling() {
+				if t, ok := c.(*gast.Text); ok {
+					blank(sanitized, t.Segment)
+				}
+			}
+			return gast.WalkSkipChildren, nil
+		case *gast.FencedCodeBlock:
+			blankLines(sanitized, v.Lines())
+			return gast.WalkSkipChildren, nil
+		case *gast.CodeBlock:
+			blankLines(sanitized, v.Lines())
+			return gast.WalkSkipChildren, nil
+		}
+		return gast.WalkContinue, nil
+	})
+
+	cleaned := htmlCommentRe.ReplaceAll(sanitized, []byte(" "))
+	cleaned = styleBlockRe.ReplaceAll(cleaned, []byte(" "))
+	cleaned = scriptBlockRe.ReplaceAll(cleaned, []byte(" "))
+
+	keys := map[string]bool{}
+	s := string(cleaned)
+	for _, loc := range CitationRe.FindAllStringSubmatchIndex(s, -1) {
+		atPos := loc[2] - 1
+		if atPos > 0 && (s[atPos-1] == '.' || s[atPos-1] == '_') {
+			continue
+		}
+		keys[s[loc[2]:loc[3]]] = true
+	}
+	return keys
+}
+
+// CollectCitedKeys returns the union of citation keys cited in the target's
+// manuscript (if present) and slides (if present).
+func CollectCitedKeys(ms *manuscript.Manuscript) (map[string]bool, error) {
+	if !ms.HasManuscript() && !ms.HasSlides() {
+		return nil, manuscript.ErrNoManuscript
+	}
+
+	cited := map[string]bool{}
+	if ms.HasManuscript() {
+		mdContent, err := ms.ReadSource()
+		if err != nil {
+			return nil, err
+		}
+		for k := range ExtractCitations(string(mdContent)) {
+			cited[k] = true
+		}
+	}
+	if ms.HasSlides() {
+		slidesContent, err := ms.ReadSlides()
+		if err != nil {
+			return nil, err
+		}
+		for k := range ExtractCitationsFromSlides(string(slidesContent)) {
+			cited[k] = true
+		}
+	}
+	return cited, nil
+}
+
+func stripLeadingFrontmatter(src string) string {
+	var start int
+	switch {
+	case strings.HasPrefix(src, "---\n"):
+		start = 4
+	case strings.HasPrefix(src, "---\r\n"):
+		start = 5
+	default:
+		return src
+	}
+	rest := src[start:]
+	pos := 0
+	for pos < len(rest) {
+		lineEnd := strings.IndexByte(rest[pos:], '\n')
+		var line string
+		var nextPos int
+		if lineEnd == -1 {
+			line = rest[pos:]
+			nextPos = len(rest)
+		} else {
+			line = rest[pos : pos+lineEnd]
+			nextPos = pos + lineEnd + 1
+		}
+		trimmed := strings.TrimRight(line, "\r")
+		if trimmed == "---" || trimmed == "..." {
+			return src[start+nextPos:]
+		}
+		pos = nextPos
+	}
+	return src
+}
+
 func blank(buf []byte, seg gtext.Segment) {
 	for i := seg.Start; i < seg.Stop && i < len(buf); i++ {
 		if buf[i] != '\n' {
@@ -156,11 +271,10 @@ func Check(ms *manuscript.Manuscript) (Result, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			// If references.bib doesn't exist, all citations are missing
-			mdContent, err := ms.ReadSource()
+			cited, err := CollectCitedKeys(ms)
 			if err != nil {
 				return Result{Missing: []string{}}, err
 			}
-			cited := ExtractCitations(string(mdContent))
 			var missing []string
 			for k := range cited {
 				if !IsCrossRef(k) {
@@ -181,12 +295,11 @@ func Check(ms *manuscript.Manuscript) (Result, error) {
 		return Result{Missing: []string{}}, fmt.Errorf("failed to parse references.bib: %w", err)
 	}
 
-	// Extract cited keys from manuscript
-	mdContent, err := ms.ReadSource()
+	// Extract cited keys from manuscript and slides (if present)
+	citedKeys, err := CollectCitedKeys(ms)
 	if err != nil {
 		return Result{Missing: []string{}}, err
 	}
-	citedKeys := ExtractCitations(string(mdContent))
 
 	// Get declared keys
 	declaredKeys := make(map[string]bool)

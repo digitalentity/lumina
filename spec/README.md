@@ -22,4 +22,5 @@
 | 011 | DOCX Page Breaks from Metadata | ✅ COMPLETED | 2026-10-26 | 2026-10-26 | [spec.md](011_docx_page_breaks/spec.md) |
 | 012 | Selectable Mermaid Renderer | ✅ COMPLETED | 2026-11-04 | 2026-11-05 | [spec.md](012_mermaid_renderer/spec.md) |
 | 013 | EPUB Build Support | ✅ COMPLETED | 2026-12-17 | 2026-12-17 | [spec.md](013_epub_build/spec.md) |
+| 014 | Marp Slides Rendering | ✅ COMPLETED | 2026-12-22 | 2026-12-22 | [spec.md](014_marp_slides/spec.md) |
 

@@ -319,4 +319,86 @@ BasedOnStyles = Vale
 			t.Fatalf("expected error for escaping source pattern, got nil")
 		}
 	})
+
+	t.Run("slides-only target loads cleanly", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "talk1")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "slides.md"), []byte("---\nmarp: true\n---\n# Talk 1\n"), 0644); err != nil {
+			t.Fatalf("failed to write slides: %v", err)
+		}
+
+		ms, err := Load("talk1")
+		if err != nil {
+			t.Fatalf("Load failed: %v", err)
+		}
+		if ms.HasManuscript() {
+			t.Errorf("expected HasManuscript() == false")
+		}
+		if !ms.HasSlides() {
+			t.Errorf("expected HasSlides() == true")
+		}
+		if _, err := ms.ReadSource(); !errors.Is(err, ErrNoManuscript) {
+			t.Errorf("expected ErrNoManuscript from ReadSource(), got %v", err)
+		}
+		data, err := ms.ReadSlides()
+		if err != nil {
+			t.Fatalf("ReadSlides failed: %v", err)
+		}
+		if string(data) != "---\nmarp: true\n---\n# Talk 1\n" {
+			t.Errorf("unexpected slides content: %q", string(data))
+		}
+		if got, want := ms.SlidesBuildPath("pdf"), filepath.Join(tempDir, "build", "talk1_slides.pdf"); got != want {
+			t.Errorf("SlidesBuildPath(pdf) = %q, want %q", got, want)
+		}
+		if got, want := ms.IntermediateSlides(), filepath.Join(tempDir, ".lumina", "slides", "slides.md"); got != want {
+			t.Errorf("IntermediateSlides() = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("paired target resolves both manuscript and custom slides.source", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "paired1")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "manuscript.md"), []byte("# Paper\n"), 0644); err != nil {
+			t.Fatalf("failed to write manuscript: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "deck.md"), []byte("# Deck\n"), 0644); err != nil {
+			t.Fatalf("failed to write deck: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "metadata.yaml"), []byte("slides:\n  source: deck.md\n"), 0644); err != nil {
+			t.Fatalf("failed to write metadata: %v", err)
+		}
+
+		ms, err := Load("paired1")
+		if err != nil {
+			t.Fatalf("Load failed: %v", err)
+		}
+		if !ms.HasManuscript() || !ms.HasSlides() {
+			t.Errorf("expected both manuscript and slides to be present")
+		}
+		if got, want := ms.SlidesSource, filepath.Join(targetDir, "deck.md"); got != want {
+			t.Errorf("SlidesSource = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("missing explicit slides.source returns ErrNoSlides", func(t *testing.T) {
+		targetDir := filepath.Join(tempDir, "src", "missing-slides")
+		if err := os.MkdirAll(targetDir, 0755); err != nil {
+			t.Fatalf("failed to create target dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "manuscript.md"), []byte("# Paper\n"), 0644); err != nil {
+			t.Fatalf("failed to write manuscript: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(targetDir, "metadata.yaml"), []byte("slides:\n  source: missing.md\n"), 0644); err != nil {
+			t.Fatalf("failed to write metadata: %v", err)
+		}
+
+		_, err := Load("missing-slides")
+		if !errors.Is(err, ErrNoSlides) {
+			t.Errorf("expected ErrNoSlides, got %v", err)
+		}
+	})
 }

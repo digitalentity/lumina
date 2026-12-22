@@ -34,13 +34,11 @@ and --yes to skip the confirmation prompt.`,
 			return err
 		}
 
-		mdContent, err := ms.ReadSource()
+		// Extract all cited keys from manuscript and slides (if present)
+		citedMap, err := citations.CollectCitedKeys(ms)
 		if err != nil {
 			return err
 		}
-
-		// Extract all cited keys
-		citedMap := citations.ExtractCitations(string(mdContent))
 		var citedKeys []string
 		for k := range citedMap {
 			if !citations.IsCrossRef(k) {

@@ -92,5 +92,26 @@ func TestInit(t *testing.T) {
 		if string(gotContent) != string(customContent) {
 			t.Errorf("expected manuscript content to be preserved, but it was overwritten")
 		}
+
+		// Default Init should not create slides.md.
+		if _, err := os.Stat(filepath.Join(tempDir, "src", "paper1", "slides.md")); !os.IsNotExist(err) {
+			t.Errorf("expected default Init not to create slides.md")
+		}
+	})
+
+	t.Run("init with slides option scaffolds slides.md", func(t *testing.T) {
+		if err := InitWithOptions(tempDir, "talk1", InitOptions{Slides: true}); err != nil {
+			t.Fatalf("InitWithOptions failed: %v", err)
+		}
+		slidesPath := filepath.Join(tempDir, "src", "talk1", "slides.md")
+		data, err := os.ReadFile(slidesPath)
+		if err != nil {
+			t.Fatalf("expected slides.md to be created: %v", err)
+		}
+		for _, want := range []string{"marp: true", "{{title}}", "{{author}}", "{{date}}"} {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("starter slides.md missing %q:\n%s", want, string(data))
+			}
+		}
 	})
 }

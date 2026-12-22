@@ -30,6 +30,9 @@ func TestLoadConfig(t *testing.T) {
 					IgnorePhrases: []string{},
 				},
 			},
+			Slides: SlidesGlobalConfig{
+				Formats: []string{"html", "pdf"},
+			},
 		}
 		if !reflect.DeepEqual(cfg, expected) {
 			t.Errorf("got %+v, expected %+v", cfg, expected)
@@ -64,6 +67,9 @@ tools-image: custom-image:v1
 					Threshold:     60,
 					IgnorePhrases: []string{},
 				},
+			},
+			Slides: SlidesGlobalConfig{
+				Formats: []string{"html", "pdf"},
 			},
 		}
 		if !reflect.DeepEqual(cfg, expected) {
@@ -119,6 +125,30 @@ pdf-engine: lualatex
 		}
 		if len(cfg.Text.Detect.IgnorePhrases) != 0 {
 			t.Errorf("expected empty ignore_phrases, got %+v", cfg.Text.Detect.IgnorePhrases)
+		}
+		if !reflect.DeepEqual(cfg.Slides.Formats, []string{"html", "pdf"}) {
+			t.Errorf("expected default slides.formats, got %+v", cfg.Slides.Formats)
+		}
+	})
+
+	t.Run("custom slides.formats config", func(t *testing.T) {
+		content := `
+slides:
+  formats:
+    - pdf
+    - pptx
+`
+		if err := os.WriteFile(filepath.Join(tempDir, "lumina.yaml"), []byte(content), 0644); err != nil {
+			t.Fatalf("failed to write config file: %v", err)
+		}
+
+		cfg, err := LoadConfig(tempDir)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		expected := []string{"pdf", "pptx"}
+		if !reflect.DeepEqual(cfg.Slides.Formats, expected) {
+			t.Errorf("got slides.formats %+v, expected %+v", cfg.Slides.Formats, expected)
 		}
 	})
 
@@ -362,6 +392,106 @@ acronyms:
 					t.Errorf("expected raw to not contain 'sources', got %+v", raw)
 				}
 			})
+		}
+	})
+
+	t.Run("slides config variations", func(t *testing.T) {
+		intPtr := func(n int) *int { return &n }
+		cases := []struct {
+			name    string
+			yaml    string
+			want    SlidesMetadata
+			wantErr string
+		}{
+			{
+				name: "full valid slides block",
+				yaml: "slides:\n  theme: academic\n  formats: [html, pptx]\n  source: deck.md\n  refs-per-slide: 6\n",
+				want: SlidesMetadata{
+					Theme:        "academic",
+					Formats:      []string{"html", "pptx"},
+					Source:       "deck.md",
+					RefsPerSlide: intPtr(6),
+				},
+			},
+			{
+				name: "zero refs-per-slide disables pagination",
+				yaml: "slides:\n  refs-per-slide: 0\n",
+				want: SlidesMetadata{
+					RefsPerSlide: intPtr(0),
+				},
+			},
+			{
+				name: "null slides block",
+				yaml: "slides: null\n",
+				want: SlidesMetadata{},
+			},
+			{
+				name:    "non-map slides rejects",
+				yaml:    "slides: true\n",
+				wantErr: "metadata.yaml: slides: must be a map",
+			},
+			{
+				name:    "unknown key rejects",
+				yaml:    "slides:\n  unknown: 1\n",
+				wantErr: `metadata.yaml: slides: unknown key "unknown"`,
+			},
+			{
+				name:    "invalid format rejects",
+				yaml:    "slides:\n  formats: [pdf, keynote]\n",
+				wantErr: `metadata.yaml: slides.formats: unknown format "keynote" (want html, pdf, pptx)`,
+			},
+			{
+				name:    "negative refs-per-slide rejects",
+				yaml:    "slides:\n  refs-per-slide: -1\n",
+				wantErr: "metadata.yaml: slides.refs-per-slide: must be >= 0",
+			},
+			{
+				name:    "absolute source rejects",
+				yaml:    "slides:\n  source: /etc/passwd\n",
+				wantErr: `metadata.yaml: slides.source: "/etc/passwd" must be relative to target directory`,
+			},
+			{
+				name:    "escaping source rejects",
+				yaml:    "slides:\n  source: ../other.md\n",
+				wantErr: `metadata.yaml: slides.source: "../other.md" escapes target directory`,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				subDir := filepath.Join(tempDir, "slides-"+tc.name)
+				_ = os.MkdirAll(subDir, 0755)
+				if err := os.WriteFile(filepath.Join(subDir, "metadata.yaml"), []byte(tc.yaml), 0644); err != nil {
+					t.Fatalf("failed to write metadata file: %v", err)
+				}
+
+				m, raw, err := LoadMetadata(subDir)
+				if tc.wantErr != "" {
+					if err == nil || err.Error() != tc.wantErr {
+						t.Fatalf("expected error %q, got %v", tc.wantErr, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if !reflect.DeepEqual(m.Slides, tc.want) {
+					t.Errorf("slides = %+v, want %+v", m.Slides, tc.want)
+				}
+				if _, ok := raw["slides"]; ok {
+					t.Errorf("expected raw to not contain 'slides', got %+v", raw)
+				}
+			})
+		}
+
+		// Verify EffectiveRefsPerSlide helper.
+		var unset SlidesMetadata
+		if got := unset.EffectiveRefsPerSlide(); got != DefaultSlideRefsPerSlide {
+			t.Errorf("unset EffectiveRefsPerSlide() = %d, want %d", got, DefaultSlideRefsPerSlide)
+		}
+		zero := SlidesMetadata{RefsPerSlide: intPtr(0)}
+		if got := zero.EffectiveRefsPerSlide(); got != 0 {
+			t.Errorf("zero EffectiveRefsPerSlide() = %d, want 0", got)
 		}
 	})
 }

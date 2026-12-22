@@ -18,9 +18,20 @@ var templatesFS embed.FS
 // ErrEmptyTarget is returned when target is empty.
 var ErrEmptyTarget = errors.New("target name required")
 
+// InitOptions controls optional target scaffolding behavior.
+type InitOptions struct {
+	Slides bool // also scaffold a starter src/<target>/slides.md
+}
+
 // Init scaffolds a new target manuscript inside src/<target> within projectRoot.
 // It also scaffolds project-level files and directories if they do not exist.
 func Init(projectRoot, target string) error {
+	return InitWithOptions(projectRoot, target, InitOptions{})
+}
+
+// InitWithOptions scaffolds a new target inside src/<target> with optional
+// companion files such as slides.md.
+func InitWithOptions(projectRoot, target string, opts InitOptions) error {
 	if strings.TrimSpace(target) == "" {
 		return ErrEmptyTarget
 	}
@@ -90,6 +101,12 @@ func Init(projectRoot, target string) error {
 	}{
 		{"manuscript.md", "templates/manuscript.md.tmpl"},
 		{"metadata.yaml", "templates/metadata.yaml.tmpl"},
+	}
+	if opts.Slides {
+		targetFiles = append(targetFiles, struct {
+			destName     string
+			templateName string
+		}{"slides.md", "templates/slides.md.tmpl"})
 	}
 	for _, f := range targetFiles {
 		content, err := templatesFS.ReadFile(f.templateName)
