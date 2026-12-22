@@ -38,6 +38,14 @@ func Build(ms *manuscript.Manuscript, format string, force bool) error {
 		return fmt.Errorf("marp %s build failed: %w", format, err)
 	}
 
+	if format == "html" {
+		if _, err := os.Stat(outPath); err == nil {
+			if err := EmbedHTMLAssets(outPath, ms.LuminaSlidesDir()); err != nil {
+				return err
+			}
+		}
+	}
+
 	logx.Success("slides (%s) created: %s", strings.ToUpper(format), ms.RelPath(outPath))
 	return nil
 }
